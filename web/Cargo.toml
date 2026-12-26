@@ -1,0 +1,24 @@
+[package]
+name = "zigra-web"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+gloo-timers = { version = "0.4", features = ["futures"] }
+web-sys = { version = "0.3", features = [
+    "Blob","BlobEvent","Crypto","Document","DomTokenList","Element","Event","EventTarget",
+    "File","FileList","FormData","Headers","History","HtmlAudioElement","HtmlButtonElement",
+    "HtmlDialogElement","HtmlElement","HtmlInputElement","HtmlMediaElement","HtmlSelectElement",
+    "HtmlTextAreaElement","KeyboardEvent","Location","MediaDevices","MediaRecorder","MediaStream",
+    "MediaStreamConstraints","MediaStreamTrack","Navigator","Node","NodeList","RecordingState",
+    "Request","RequestInit","Response","Storage","TextDecoder","TextDecoderOptions","Url","Window",
+    "Clipboard","CssStyleDeclaration","MouseEvent","DomRect"
+] }
