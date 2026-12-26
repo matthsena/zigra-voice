@@ -13,6 +13,8 @@ use tokio_stream::wrappers::ReceiverStream;
 
 pub const TAXA: usize = 24_000;
 const INTERVALO: usize = 14_400;
+/// Tamanho do cabeçalho WAV.
+const CABECALHO: u64 = 44;
 pub fn caminho(s: &App, id: &str) -> PathBuf {
     s.dados.join("falas").join(format!("{id}.wav"))
 }
@@ -44,6 +46,16 @@ pub fn cabecalho(bytes: u64, taxa: usize) -> Result<Vec<u8>> {
 }
 pub fn pcm(som: &[i16]) -> Vec<u8> {
     som.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
+pub fn amostras(pcm: &[u8]) -> Vec<i16> {
+    let pares = pcm.as_chunks::<2>().0;
+    pares.iter().map(|x| i16::from_le_bytes(*x)).collect()
+}
+/// Abre um WAV gerado aqui, já no início das amostras.
+fn abrir_som(path: &std::path::Path) -> Result<fs::File> {
+    let mut f = fs::File::open(path)?;
+    f.seek(SeekFrom::Start(CABECALHO))?;
+    Ok(f)
 }
 
 #[derive(Default)]
@@ -81,9 +93,7 @@ impl Progresso {
             let mut faltam = e.bytes - lidos;
             drop(e);
             if arquivo.is_none() {
-                let mut f = fs::File::open(&p)?;
-                f.seek(SeekFrom::Start(44))?;
-                arquivo = Some(f);
+                arquivo = Some(abrir_som(&p)?);
             }
             while faltam > 0 {
                 let n = faltam.min(48_000);
@@ -210,13 +220,7 @@ impl Saida {
     }
     fn bytes(&mut self, v: Vec<u8>) -> Result<()> {
         if let Some(e) = &mut self.enc {
-            let som: Vec<_> = v
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|x| i16::from_le_bytes(*x))
-                .collect();
-            let b = mp3(e, &som)?;
+            let b = mp3(e, &amostras(&v))?;
             self.enviar(b)
         } else {
             self.enviar(v)
@@ -305,7 +309,7 @@ pub async fn exportar(paths: Vec<PathBuf>, formato: &str, nome: Option<&str>) ->
             for p in &paths {
                 bytes += fs::metadata(p)?
                     .len()
-                    .checked_sub(44)
+                    .checked_sub(CABECALHO)
                     .context("Arquivo inválido")?;
             }
             out.enviar(cabecalho(bytes, TAXA)?)?;
@@ -314,9 +318,7 @@ pub async fn exportar(paths: Vec<PathBuf>, formato: &str, nome: Option<&str>) ->
             if i > 0 {
                 out.bytes(vec![0; INTERVALO * 2])?
             }
-            let mut f = fs::File::open(p)?;
-            f.seek(SeekFrom::Start(44))?;
-            out.ler(&mut f)?;
+            out.ler(&mut abrir_som(p)?)?;
         }
         Ok(())
     })
@@ -427,8 +429,7 @@ pub async fn amostra(
         for bloco in voz.as_chunks::<256>().0 {
             chave.update(bloco.map(f32::to_le_bytes).as_flattened());
         }
-        let digest = chave.chain_update(texto).finalize();
-        let hash:String = digest.iter().map(|b|format!("{b:02x}")).collect();
+        let hash = hexa(chave.chain_update(texto).finalize());
         let pasta = app.dados.join("amostras");
         let prefixo = if previa {"previa-"} else {""};
         let path = pasta.join(format!("{prefixo}{hash}.mp3"));

@@ -151,11 +151,8 @@ fn linha(b: &Bloco, i: usize, n: usize) -> String {
     let op = velocidades
         .iter()
         .map(|v| {
-            format!(
-                r#"<option value="{v}" {}>{}x</option>"#,
-                if *v == b.velocidade { "selected" } else { "" },
-                v.to_string().replace('.', ",")
-            )
+            let texto = v.to_string();
+            opcao(&texto, &(texto.replace('.', ",") + "x"), *v == b.velocidade)
         })
         .collect::<String>();
     format!(
@@ -167,22 +164,15 @@ fn linha(b: &Bloco, i: usize, n: usize) -> String {
         esc(&vozes::nome(&b.voz)),
         icon("chevron-down"),
         i + 1,
-        if i > 0 {
-            botao_v("subir", &x, "arrow-up", "Subir bloco")
-        } else {
-            String::new()
-        },
-        if i + 1 < n {
-            botao_v("descer", &x, "arrow-down", "Descer bloco")
-        } else {
-            String::new()
-        },
+        quando(i > 0, || botao_v("subir", &x, "arrow-up", "Subir bloco")),
+        quando(i + 1 < n, || botao_v(
+            "descer",
+            &x,
+            "arrow-down",
+            "Descer bloco"
+        )),
         botao_v("add", &x, "plus", "Inserir bloco abaixo"),
-        if n > 1 {
-            botao_v("remover", &x, "trash-2", "Excluir bloco")
-        } else {
-            String::new()
-        },
+        quando(n > 1, || botao_v("remover", &x, "trash-2", "Excluir bloco")),
         i + 1,
         esc(&b.texto)
     )
@@ -223,11 +213,7 @@ fn estado(indices: Option<&[usize]>) {
             let (info, controle) = match f {
                 Some(f) if f.estado == "pronta" => (
                     duracao(f.duracao),
-                    format!(
-                        r#"<button class="playbtn" data-act="ouvir-bloco" data-v="{i}" data-track="{}" aria-label="Ouvir bloco">{}</button>"#,
-                        esc(&f.id),
-                        icon("play")
-                    ),
+                    tocar("ouvir-bloco", &i.to_string(), &f.id, "Ouvir bloco"),
                 ),
                 Some(f) if f.estado == "gerando" => {
                     ("Gerando…".into(), r#"<i class="spin"></i>"#.into())
@@ -268,13 +254,7 @@ fn mudou() {
     DIRTY.set(true);
     if !CONFLITO.get() {
         text("salvo", "Salvando…");
-        ESPERA.set(Some(Timeout::new(650, || {
-            spawn_local(async {
-                if let Err(e) = salvar(false, None).await {
-                    aviso(&e)
-                }
-            })
-        })))
+        ESPERA.set(Some(Timeout::new(650, || tarefa(salvar(false, None)))))
     }
 }
 pub fn alterar(t: Element) {
@@ -448,10 +428,7 @@ pub async fn acao(a: &str, v: &str) -> Res {
             ir(&format!("/estudio/{}", r?["id"].as_str().unwrap()))
         }
         "excluir-projeto" => {
-            if win()
-                .confirm_with_message("Excluir este projeto e os áudios de seus blocos?")
-                .unwrap_or(false)
-            {
+            if confirmar("Excluir este projeto e os áudios de seus blocos?") {
                 apagar(&format!("/projetos/{v}")).await?;
                 projetos().await?
             }
@@ -470,12 +447,9 @@ pub async fn acao(a: &str, v: &str) -> Res {
             salvar(false, Some(alvo)).await?
         }
         "ouvir-tudo" => player::sequencia(acessar(|p| p.fila())),
-        "exportar" => modal(
+        "exportar" => falas::baixar(
             "Exportar projeto",
-            &format!(
-                r#"<div class="acoes">{}</div>"#,
-                falas::downloads(&acessar(|p| format!("/api{}/audio", p.caminho())))
-            ),
+            &acessar(|p| format!("/api{}/audio", p.caminho())),
         ),
         "ouvir-bloco" => {
             if let Some(f) = acessar(|p| p.fala(&p.blocos[v.parse::<usize>().unwrap()]).cloned()) {
@@ -483,11 +457,7 @@ pub async fn acao(a: &str, v: &str) -> Res {
             }
         }
         _ => {
-            if a == "remover"
-                && !win()
-                    .confirm_with_message("Remover este bloco?")
-                    .unwrap_or(false)
-            {
+            if a == "remover" && !confirmar("Remover este bloco?") {
                 return Ok(());
             }
             let i = acessar(|p| {

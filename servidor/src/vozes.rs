@@ -17,6 +17,16 @@ struct Perfil {
 static PERFIL: LazyLock<Perfil> =
     LazyLock::new(|| serde_json::from_str(include_str!("vozes.json")).unwrap());
 const TAM: usize = 510 * 256;
+pub fn decimais(bytes: &[u8]) -> Vec<f32> {
+    let quartetos = bytes.as_chunks::<4>().0;
+    quartetos.iter().map(|b| f32::from_le_bytes(*b)).collect()
+}
+/// Nomes que compõem uma expressão como `pf_dora*0.7 + af_heart*0.3`.
+fn componentes(expressao: &str) -> impl Iterator<Item = &str> {
+    expressao
+        .split('+')
+        .map(|p| p.split('*').next().unwrap().trim())
+}
 fn matriz(arquivo: impl Read) -> Result<Vec<f32>> {
     let mut dados = Vec::with_capacity(TAM * 4 + 128);
     arquivo
@@ -29,12 +39,7 @@ fn matriz(arquivo: impl Read) -> Result<Vec<f32>> {
     anyhow::ensure!(
         cab.contains("'<f4'") && cab.contains("(510, 1, 256)") && cab.contains("False")
     );
-    let v: Vec<_> = dados[pos..]
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|b| f32::from_le_bytes(*b))
-        .collect();
+    let v = decimais(&dados[pos..]);
     anyhow::ensure!(v.iter().all(|x| x.is_finite()));
     Ok(v)
 }
@@ -112,11 +117,17 @@ impl Catalogo {
             .collect::<Result<_>>()?;
         Ok(c)
     }
+    fn arquivo_de(&self, n: &str, ext: &str) -> PathBuf {
+        self.pasta.join(format!("{n}.{ext}"))
+    }
+    fn pronta(&self, n: &str) -> bool {
+        self.prontas.iter().any(|s| s == n)
+    }
     fn minha(&self, n: &str) -> bool {
         !n.is_empty()
             && !n.contains(['/', '\\', '\0', '*', '+'])
-            && !self.prontas.iter().any(|s| s == n)
-            && self.pasta.join(format!("{n}.npy")).is_file()
+            && !self.pronta(n)
+            && self.arquivo_de(n, "npy").is_file()
     }
     fn minhas(&self) -> Result<Vec<String>> {
         let mut nomes: Vec<_> = fs::read_dir(&self.pasta)?
@@ -134,11 +145,10 @@ impl Catalogo {
         Ok(nomes)
     }
     pub fn criada(&self, n: &str) -> f64 {
-        n.split('+')
-            .map(|p| p.split('*').next().unwrap().trim())
+        componentes(n)
             .filter(|s| self.minha(s))
             .filter_map(|s| {
-                fs::metadata(self.pasta.join(format!("{s}.npy")))
+                fs::metadata(self.arquivo_de(s, "npy"))
                     .ok()?
                     .modified()
                     .ok()?
@@ -149,10 +159,9 @@ impl Catalogo {
             .fold(0., f64::max)
     }
     pub fn nome(&self, n: &str) -> String {
-        n.split('+')
-            .map(|p| {
-                let s = p.split('*').next().unwrap().trim();
-                if self.prontas.iter().any(|v| v == s) {
+        componentes(n)
+            .map(|s| {
+                if self.pronta(s) {
                     let mut t = s.split_once('_').unwrap().1.to_string();
                     t[..1].make_ascii_uppercase();
                     t
@@ -176,10 +185,10 @@ impl Catalogo {
             if !(peso > 0. && peso <= 100.) {
                 return Err(recusar("O peso de cada voz precisa ser maior que zero."));
             }
-            let v = if self.prontas.iter().any(|s| s == nome) {
+            let v = if self.pronta(nome) {
                 matriz(self.arquivo.lock().by_name(&format!("{nome}.npy"))?)?
             } else if self.minha(nome) {
-                matriz(fs::File::open(self.pasta.join(format!("{nome}.npy")))?)
+                matriz(fs::File::open(self.arquivo_de(nome, "npy"))?)
                     .map_err(|_| recusar(format!("O arquivo da voz \"{nome}\" está estragado.")))?
             } else {
                 return Err(recusar(format!("Não existe a voz \"{nome}\".")));
@@ -205,13 +214,13 @@ impl Catalogo {
         if n == PADRAO {
             f["partes"] = json!([{"voz":"pf_dora","peso":0.5},{"voz":"af_heart","peso":0.5}]);
         } else if self.minha(n) {
-            let receita = self.pasta.join(format!("{n}.json"));
+            let receita = self.arquivo_de(n, "json");
             f["tipo"] = json!(if receita.exists() {
                 "mistura"
             } else {
                 "clonada"
             });
-            f["tem_gravacao"] = json!(self.pasta.join(format!("{n}.wav")).is_file());
+            f["tem_gravacao"] = json!(self.arquivo_de(n, "wav").is_file());
             if receita.exists() {
                 f["partes"] =
                     serde_json::from_slice::<Value>(&fs::read(receita)?)?["partes"].take();
@@ -250,10 +259,7 @@ impl Catalogo {
         let _trava = self.escrita.lock();
         self.livre(nome)?;
         for e in [ext, "npy"] {
-            fs::rename(
-                tmp.join(format!("voz.{e}")),
-                self.pasta.join(format!("{nome}.{e}")),
-            )?;
+            fs::rename(tmp.join(format!("voz.{e}")), self.arquivo_de(nome, e))?;
         }
         self.ficha(nome)
     }
@@ -268,13 +274,7 @@ fn novo_nome(s: &str) -> Result<String> {
                 || unicode_normalization::char::is_combining_mark(*c)
         })
         .collect();
-    let nome: String = limpo
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(40)
-        .collect();
+    let nome: String = texto::espacos(&limpo).chars().take(40).collect();
     if !nome.chars().any(char::is_alphanumeric) || s.chars().count() > 100 {
         return Err(recusar("Dê um nome para a voz, com letras ou números."));
     }
@@ -416,7 +416,7 @@ pub async fn gravacao(State(s): State<App>, Query(q): Query<Voz>, req: Request) 
     if !s.vozes.minha(&q.voz) {
         return Err(recusar("Essa voz não tem gravação original.").into());
     }
-    audio::arquivo(s.vozes.pasta.join(format!("{}.wav", q.voz)), req).await
+    audio::arquivo(s.vozes.arquivo_de(&q.voz, "wav"), req).await
 }
 pub async fn apagar(State(s): State<App>, Query(q): Query<Voz>) -> Api<Code> {
     bloquear(move || {
@@ -425,7 +425,7 @@ pub async fn apagar(State(s): State<App>, Query(q): Query<Voz>) -> Api<Code> {
             return Err(recusar("Só dá para apagar as vozes que você criou."));
         }
         for e in ["npy", "json", "wav"] {
-            let p = s.vozes.pasta.join(format!("{}.{e}", q.voz));
+            let p = s.vozes.arquivo_de(&q.voz, e);
             if p.exists() {
                 fs::remove_file(p)?
             }

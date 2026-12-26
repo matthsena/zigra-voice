@@ -141,7 +141,7 @@ main{margin-left:var(--lateral);padding:clamp(26px,2.5vw,46px) var(--margem) 50p
 .en-us:before{content:"";position:absolute;background:#263b72;width:45%;height:54%}
 .en-gb{background:linear-gradient(90deg,transparent 41%,#ca2439 41% 58%,transparent 58%),linear-gradient(transparent 40%,#ca2439 40% 60%,transparent 60%),linear-gradient(35deg,transparent 42%,white 42% 55%,transparent 56%),linear-gradient(-35deg,#1f3e81 42%,white 42% 55%,#1f3e81 56%)}
 .es{background:linear-gradient(#c51b24 25%,#ffd83c 25% 75%,#c51b24 75%)}
-.fr-fr,.it{background:linear-gradient(90deg,#1f43a1 33%,white 33% 66%,#ea2b37 66%)}
+.fr-fr{background:linear-gradient(90deg,#1f43a1 33%,white 33% 66%,#ea2b37 66%)}
 .it{background:linear-gradient(90deg,#15874c 33%,white 33% 66%,#ea2b37 66%)}
 .hi{background:linear-gradient(#ff892c 33%,white 33% 66%,#13814b 66%)}
 .seletor.voz{gap:6px;padding-right:5px}
@@ -156,8 +156,8 @@ main{margin-left:var(--lateral);padding:clamp(26px,2.5vw,46px) var(--margem) 50p
 .playbtn{width:39px;height:39px;display:grid;place-items:center;background:var(--navy);color:#fff;border-radius:50%;flex:none}
 .playbtn .ico{height:15px;width:15px}
 .playbtn:hover,.playbtn.tocando{background:var(--orange);color:white}
-.ouvir{width:30px;height:30px;background:#f1f3f6;color:var(--navy)}
-.ouvir .ico{height:13px;width:13px}
+.amostra{width:30px;height:30px;background:#f1f3f6;color:var(--navy)}
+.amostra .ico{height:13px;width:13px}
 #ritmo{font-size:13px;color:#d84412;border-radius:6px;padding:3px 8px;background:#fff0e7;font-weight:620;font-variant-numeric:tabular-nums}
 input[type=range]{appearance:none;display:block;--nivel:0%;background:linear-gradient(90deg,var(--orange) var(--nivel),#e5e7eb var(--nivel)) center/100% 5px no-repeat;height:20px;width:100%;margin:10px 0 1px;accent-color:var(--orange)}
 input[type=range]::-webkit-slider-thumb{appearance:none;background:var(--orange);width:15px;height:15px;border:2px solid #fff;box-shadow:0 0 0 1px #f15a2c,0 2px 4px #9438102b;border-radius:50%}
@@ -199,7 +199,7 @@ body:has(.ampliado){overflow:hidden}
 .nome-voz .orb{width:44px;height:44px}
 .nome-voz strong{font-size:16px}
 .nome-voz small{margin-top:4px;font-size:12.5px}
-.cartao-voz .ouvir{width:37px;height:37px}
+.cartao-voz .amostra{width:37px;height:37px}
 .rolagem{overflow-y:auto;max-height:min(55vh,540px);margin:0 -8px}
 .item-voz{padding:11px 10px;border-radius:10px}
 .item-voz:hover{background:var(--hover)}
@@ -230,8 +230,7 @@ div.upload{padding:28px 16px;border:1px dashed #cbd0d8;border-radius:13px;text-a
 .mix-row .btn .ico{margin-left:auto}
 .mix-row input{margin:0}
 .mix-row output{font-variant-numeric:tabular-nums;color:var(--text)}
-#adicionar{align-self:flex-start}
-#teste-play{align-self:flex-start}
+#adicionar,#teste-play{align-self:flex-start}
 #teste-play:after{content:"Ouvir mistura"}
 #teste-play.tocando:after{content:"Pausar prévia"}
 .formulario>.linha:last-child:not(.api *){padding-top:18px;border-top:1px solid var(--faint)}
@@ -279,9 +278,8 @@ body:has(.tem-player) #aviso{bottom:120px}
 #player #volume-audio{width:74px;accent-color:var(--navy);appearance:auto;background:none;margin:0}
 #som{margin-right:-10px}
 #linha-tempo{position:relative}
-#grafico svg{width:100%;height:34px;display:block}
 #grafico{background:linear-gradient(90deg,var(--orange) var(--tempo),#c9cfdb var(--tempo));color:black;mix-blend-mode:normal}
-#grafico svg{mix-blend-mode:screen;background:white}
+#grafico svg{width:100%;height:34px;display:block;mix-blend-mode:screen;background:white}
 #tempo{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0}
 #linha-tempo:focus-within{outline:2px solid var(--blue)}
 #baixar-atual:empty{display:none}

@@ -48,6 +48,11 @@ pub fn pt() -> String {
 pub fn normal() -> f64 {
     1.
 }
+/// Limite de caracteres de uma fala ou de um bloco.
+pub const LETRAS: usize = 50_000;
+pub fn ritmo_valido(velocidade: f64) -> bool {
+    (0.5..=2.).contains(&velocidade)
+}
 pub fn validar_idioma(s: &str) -> Result<()> {
     if !IDIOMAS.iter().any(|(k, _)| *k == s) {
         return Err(recusar("Idioma não disponível."));
@@ -68,13 +73,13 @@ pub struct Pedido {
 impl Pedido {
     pub fn validar(&self) -> Result<()> {
         validar_idioma(&self.idioma)?;
-        if self.texto.chars().count() > 50_000 {
+        if self.texto.chars().count() > LETRAS {
             return Err(recusar("Limite de 50.000 caracteres por fala."));
         }
         if !texto::tem_fala(&self.texto) {
             return Err(recusar("Escreva um texto para a voz falar."));
         }
-        if !(0.5..=2.).contains(&self.velocidade) {
+        if !ritmo_valido(self.velocidade) {
             return Err(recusar("A velocidade deve ficar entre 0,5 e 2."));
         }
         Ok(())

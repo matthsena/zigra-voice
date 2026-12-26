@@ -13,6 +13,16 @@ pub fn chave() -> String {
 fn audio() -> HtmlAudioElement {
     el("audio").unchecked_into()
 }
+fn esvaziar_fila() {
+    FILA.with_borrow_mut(|q| q.clear());
+    POSICAO.set(0.);
+}
+fn icone_som(a: &HtmlAudioElement) -> String {
+    icon(if a.muted() { "volume-x" } else { "volume-2" })
+}
+fn baixar(id: &str) -> String {
+    botao_v("baixar", id, "download", "Baixar fala")
+}
 pub fn onda(picos: &[f32], n: usize) -> String {
     let mut d = String::new();
     for i in 0..n {
@@ -99,7 +109,9 @@ pub fn sincronizar() {
         } else {
             icon(if tocando { "pause" } else { "play" })
         });
-        let _ = b.set_attribute("aria-label", if tocando { "Pausar" } else { "Ouvir" });
+        for k in ["title", "aria-label"] {
+            let _ = b.set_attribute(k, if tocando { "Pausar" } else { "Ouvir" });
+        }
     }
 }
 fn alternar() {
@@ -116,8 +128,7 @@ fn alternar() {
     sincronizar()
 }
 pub fn parar() {
-    FILA.with_borrow_mut(|q| q.clear());
-    POSICAO.set(0.);
+    esvaziar_fila();
     CHAVE.set(String::new());
     let a = audio();
     let _ = a.pause();
@@ -144,7 +155,7 @@ fn abrir(id: &str, endereco: &str, nome: &str, sub: &str, picos: &[f32], downloa
             r#"
       <div class="identidade flex"><strong class="truncate">{nome}</strong><small class="truncate">{sub}</small></div>
       <div class="acoes">
-        {}<button class="playbtn" data-act="tocar" data-track="{}" aria-label="Ouvir">{}</button>{}
+        {}{}{}
       </div>
       <time id="agora">00:00</time><div id="linha-tempo" class="flex"><div id="grafico">{}</div><input type="range" id="tempo" aria-label="Posição" min="0" max="1000" value="0"></div><time id="fim">--:--</time>
       <button id="reproducao" class="leve" title="Velocidade de reprodução" data-act="ritmo">1x</button>
@@ -152,17 +163,12 @@ fn abrir(id: &str, endereco: &str, nome: &str, sub: &str, picos: &[f32], downloa
       <input type="range" aria-label="Volume" min="0" max="1" step="0.05" value="{}" id="volume-audio">
       <div id="baixar-atual">{}</div>{}"#,
             botao("voltar", "skip-back", "Voltar 10 segundos"),
-            esc(id),
-            icon("play"),
+            tocar("tocar", "", id, "Ouvir"),
             botao("avancar", "skip-forward", "Avançar 10 segundos"),
             onda(picos, 115),
-            icon(if a.muted() { "volume-x" } else { "volume-2" }),
+            icone_som(&a),
             a.volume(),
-            if download {
-                botao_v("baixar", id, "download", "Baixar fala")
-            } else {
-                String::new()
-            },
+            quando(download, || baixar(id)),
             botao("parar", "x", "Fechar reprodutor")
         ),
     );
@@ -172,8 +178,7 @@ fn abrir(id: &str, endereco: &str, nome: &str, sub: &str, picos: &[f32], downloa
     alternar();
 }
 pub fn amostra(id: &str, endereco: &str, nome: &str, sub: &str) {
-    FILA.with_borrow_mut(|q| q.clear());
-    POSICAO.set(0.);
+    esvaziar_fila();
     abrir(id, endereco, nome, sub, &[], false)
 }
 fn reproduzir(f: &Fala) {
@@ -193,12 +198,11 @@ fn reproduzir(f: &Fala) {
     )
 }
 pub fn fala(f: &Fala) {
-    FILA.with_borrow_mut(|q| q.clear());
-    POSICAO.set(0.);
+    esvaziar_fila();
     reproduzir(f)
 }
 pub fn ouvir_em(f: &Fala, posicao: f64) {
-    FILA.with_borrow_mut(|q| q.clear());
+    esvaziar_fila();
     let a = audio();
     if chave() == f.id && a.duration().is_finite() && a.src().ends_with("/audio") {
         a.set_current_time(posicao * a.duration());
@@ -222,10 +226,7 @@ pub fn sequencia(falas: Vec<Fala>) {
 pub fn pronta(f: &Fala) {
     if chave() == f.id {
         html("grafico", &onda(&f.picos, 115));
-        html(
-            "baixar-atual",
-            &botao_v("baixar", &f.id, "download", "Baixar fala"),
-        );
+        html("baixar-atual", &baixar(&f.id));
     }
 }
 pub fn controle(id: &str) {
@@ -238,10 +239,7 @@ pub fn controle(id: &str) {
     } else {
         a.set_volume(v);
         a.set_muted(v == 0.);
-        html(
-            "som",
-            &icon(if a.muted() { "volume-x" } else { "volume-2" }),
-        )
+        html("som", &icone_som(&a))
     }
 }
 pub fn acao(act: &str, v: &str) -> Res {
@@ -265,10 +263,7 @@ pub fn acao(act: &str, v: &str) -> Res {
                 set("volume-audio", "1");
             }
             a.set_muted(!a.muted());
-            html(
-                "som",
-                &icon(if a.muted() { "volume-x" } else { "volume-2" }),
-            )
+            html("som", &icone_som(&a))
         }
         "avancar" | "voltar" => a.set_current_time(
             (a.current_time() + if act == "voltar" { -10. } else { 10. }).max(0.),

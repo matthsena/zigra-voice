@@ -1,7 +1,7 @@
 use super::*;
 use std::cell::Cell;
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize)]
 struct Voz {
     id: String,
     nome: String,
@@ -28,36 +28,31 @@ pub async fn carregar() -> Res {
     VOZES.set(get("/vozes").await?);
     Ok(())
 }
-fn achar(id: &str) -> Option<Voz> {
-    VOZES.with_borrow(|v| v.iter().find(|v| v.id == id).cloned())
+fn consultar<T>(id: &str, f: impl FnOnce(&Voz) -> T) -> Option<T> {
+    VOZES.with_borrow(|vs| vs.iter().find(|v| v.id == id).map(f))
 }
 pub const PADRAO: &str = "pf_dora*0.5 + af_heart*0.5";
 pub fn atual() -> String {
     let id = ler("voz", PADRAO);
-    if VOZES.with_borrow(|vs| vs.iter().any(|v| v.id == id)) {
+    if consultar(&id, |_| ()).is_some() {
         id
     } else {
         PADRAO.into()
     }
 }
 pub fn nascimento(id: &str) -> f64 {
-    VOZES.with_borrow(|vs| vs.iter().find(|v| v.id == id).map_or(0., |v| v.criada))
+    consultar(id, |v| v.criada).unwrap_or(0.)
 }
 pub fn nome(id: &str) -> String {
-    achar(id).map_or_else(|| id.to_string(), |v| v.nome)
+    consultar(id, |v| v.nome.clone()).unwrap_or_else(|| id.into())
 }
 pub fn opcoes() -> String {
     let atual = atual();
     VOZES.with_borrow(|vs| {
         vs.iter()
             .map(|v| {
-                format!(
-                    r#"<option value="{}" {}>{} · {}</option>"#,
-                    esc(&v.id),
-                    if v.id == atual { "selected" } else { "" },
-                    esc(&v.nome),
-                    esc(&descricao(v))
-                )
+                let rotulo = format!("{} · {}", v.nome, descricao(v));
+                opcao(&v.id, &rotulo, v.id == atual)
             })
             .collect()
     })
@@ -68,17 +63,16 @@ pub fn orb(id: &str) -> String {
         "pm_alex" => 1,
         "pm_santa" => 2,
         "af_heart" => 3,
-        _ => achar(id)
-            .map(|v| {
-                v.assinatura
-                    .iter()
-                    .take(5)
-                    .enumerate()
-                    .map(|(i, x)| (x.abs() * 100.) as usize * (i + 1))
-                    .sum::<usize>()
-                    % 8
-            })
-            .unwrap_or(4),
+        _ => consultar(id, |v| {
+            v.assinatura
+                .iter()
+                .take(5)
+                .enumerate()
+                .map(|(i, x)| (x.abs() * 100.) as usize * (i + 1))
+                .sum::<usize>()
+                % 8
+        })
+        .unwrap_or(4),
     };
     format!(r#"<span aria-hidden="true" class="orb c{cor}"></span>"#)
 }
@@ -100,11 +94,7 @@ fn descricao(v: &Voz) -> String {
     )
 }
 fn previa(id: &str) -> String {
-    let id = esc(id);
-    format!(
-        r#"<button class="playbtn ouvir" data-act="amostra" data-v="{id}" data-track="amostra:{id}" title="Ouvir amostra" aria-label="Ouvir amostra">{}</button>"#,
-        icon("play")
-    )
+    tocar("amostra", id, &format!("amostra:{id}"), "Ouvir amostra")
 }
 pub fn seletor() {
     let id = atual();
@@ -123,14 +113,13 @@ pub fn seletor() {
 pub fn destaques() {
     let itens = ["pf_dora", "pm_alex", "af_heart"]
         .into_iter()
-        .filter_map(achar)
-        .map(|v| cartao(&v, false, true, ""))
+        .filter_map(|id| consultar(id, |v| cartao(v, false, true, "")))
         .collect::<String>();
     html(
         "recentes",
         &format!(
-            r#"<div class="linha secao"><h2>Vozes em destaque</h2><a href="/vozes" class="mais">Ver biblioteca {}</a></div><div class="grade">{itens}</div>"#,
-            icon("arrow-right")
+            r#"{}<div class="grade">{itens}</div>"#,
+            secao("Vozes em destaque", "/vozes", "Ver biblioteca")
         ),
     )
 }
@@ -152,9 +141,8 @@ fn filtros() -> String {
     })
     .collect::<String>();
     format!(
-        r#"<div class="busca">{}<input aria-label="Buscar voz" id="busca-voz" type="search" placeholder="Buscar por nome ou idioma"></div>
-      <div class="filtros">{itens}</div><div id="lista-vozes"></div>"#,
-        icon("search")
+        r#"{}<div class="filtros">{itens}</div><div id="lista-vozes"></div>"#,
+        busca("busca-voz", "Buscar por nome ou idioma", "Buscar voz")
     )
 }
 pub fn biblioteca() {
@@ -179,9 +167,7 @@ fn cartao(v: &Voz, modal: bool, destaque: bool, selecionada: &str) -> String {
         "usar"
     };
     let selecionada = v.id == selecionada;
-    let extra = if modal || destaque {
-        String::new()
-    } else {
+    let extra = quando(!modal && !destaque, || {
         format!(
             r#"<div class="linha"><button class="leve" data-act="usar" data-v="{id}">{} {}</button><div class="acoes">{}{}{}</div></div>"#,
             if selecionada { "Em uso" } else { "Usar voz" },
@@ -193,18 +179,20 @@ fn cartao(v: &Voz, modal: bool, destaque: bool, selecionada: &str) -> String {
                     esc(n)
                 ))
                 .unwrap_or_default(),
-            if v.tem_gravacao {
-                botao_v("original", &v.id, "mic", "Ouvir gravação original")
-            } else {
-                String::new()
-            },
-            if v.tipo != "pronta" {
-                botao_v("excluir-voz", &v.id, "trash-2", "Excluir voz")
-            } else {
-                String::new()
-            }
+            quando(v.tem_gravacao, || botao_v(
+                "original",
+                &v.id,
+                "mic",
+                "Ouvir gravação original"
+            )),
+            quando(v.tipo != "pronta", || botao_v(
+                "excluir-voz",
+                &v.id,
+                "trash-2",
+                "Excluir voz"
+            ))
         )
-    };
+    });
     format!(
         r#"<article class="{} cartao-voz"><div class="linha"><button class="nome-voz flex" data-act="{a}" data-v="{id}">{}<span class="flex"><strong class="truncate">{nome}</strong><small>{}</small></span></button>{}</div>{extra}</article>"#,
         if modal { "item-voz" } else { "card" },
@@ -310,9 +298,7 @@ fn misturador() {
         desativar("adicionar", p.len() == 4);
         p.iter().enumerate().map(|(i,(id,peso))| {
             let nome = esc(&nome(id));
-            let remover = if p.len()>2 {
-                botao_v("remover-voz",&i.to_string(),"x","Remover voz")
-            } else {String::new()};
+            let remover = quando(p.len()>2, || botao_v("remover-voz",&i.to_string(),"x","Remover voz"));
             format!(r#"<div class="mix-row">
               <div class="acoes"><button class="btn flex" data-act="escolher" data-v="mix:{i}">{}<span class="truncate">{nome}</span>{}</button>{}</div>
               <input id="peso{i}" data-peso="{i}" aria-label="Peso de {nome}" type="range" min="1" max="100" value="{peso}">
@@ -389,13 +375,16 @@ pub fn arquivo() {
         referencia(Some(f.into()), &nome)
     }
 }
+fn soltar_microfone(stream: &MediaStream) {
+    for track in stream.get_tracks() {
+        track.unchecked_into::<MediaStreamTrack>().stop()
+    }
+}
 fn parar_gravacao() {
     RELOGIO.set(None);
     if let Some(r) = GRAVADOR.take() {
         let _ = r.stop();
-        for track in r.stream().get_tracks() {
-            track.unchecked_into::<MediaStreamTrack>().stop()
-        }
+        soltar_microfone(&r.stream());
     }
     desativar("referencia", false);
     desativar("criar", false);
@@ -420,9 +409,7 @@ async fn gravar() -> Res {
         .map_err(|_| "Permita o acesso ao microfone ou escolha um arquivo.")?
         .unchecked_into::<MediaStream>();
     let rec = MediaRecorder::new_with_media_stream(&stream).map_err(|_| {
-        for track in stream.get_tracks() {
-            track.unchecked_into::<MediaStreamTrack>().stop()
-        }
+        soltar_microfone(&stream);
         "Navegador incompatível com a gravação."
     })?;
     player::parar();
@@ -511,7 +498,7 @@ pub async fn acao(a: &str, v: &str) -> Res {
             let mensagem = format!(
                 "Excluir a voz {v}? Ela também será removida do Super Fone. As falas geradas serão mantidas."
             );
-            if win().confirm_with_message(&mensagem).unwrap_or(false) {
+            if confirmar(&mensagem) {
                 apagar(&format!("/vozes?voz={}", url(v))).await?;
                 if atual() == v {
                     guardar("voz", PADRAO)

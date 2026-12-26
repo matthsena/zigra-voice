@@ -40,12 +40,7 @@ impl Inferencia {
             .context("A síntese foi interrompida")?;
         let mut bytes = vec![0; u32::from_le_bytes(tamanho) as usize];
         saida.read_exact(&mut bytes)?;
-        Ok(bytes
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|x| i16::from_le_bytes(*x))
-            .collect())
+        Ok(audio::amostras(&bytes))
     }
 }
 impl Drop for Inferencia {
@@ -100,6 +95,10 @@ pub fn executar(caminho: PathBuf) -> Result<()> {
     Ok(())
 }
 
+fn situacao(pronta: bool, carregada: bool, na_placa: bool, erro: &str) -> Value {
+    json!({"pronta":pronta,"carregada":carregada,"na_placa":na_placa,"erro":erro})
+}
+
 struct Sessao {
     rede: Option<Inferencia>,
     ultimo: Instant,
@@ -126,7 +125,7 @@ impl Motor {
                 rede: None,
                 ultimo: Instant::now(),
             }),
-            estado: Mutex::new(json!({"pronta":true,"carregada":false,"na_placa":false,"erro":""})),
+            estado: Mutex::new(situacao(true, false, false, "")),
             espera: Duration::from_secs(
                 env::var("ZIGRA_OCIOSO")
                     .ok()
@@ -143,8 +142,7 @@ impl Motor {
             && s.ultimo.elapsed() >= self.espera
             && s.rede.take().is_some()
         {
-            *self.estado.lock() =
-                json!({"pronta":true,"carregada":false,"na_placa":false,"erro":""});
+            *self.estado.lock() = situacao(true, false, false, "");
         }
     }
     pub fn sintetizar(
@@ -189,18 +187,18 @@ impl Motor {
     fn inferir(&self, tokens: &[i64], estilo: &[f32], ritmo: f32) -> Result<Vec<i16>> {
         let mut s = self.interno.lock();
         if s.rede.is_none() {
-            *self.estado.lock() = json!({"pronta":false,"carregada":false,"erro":""});
+            *self.estado.lock() = situacao(false, false, false, "");
             let (rede, gpu) = Inferencia::abrir(&self.nativas, &self.caminho).inspect_err(|e| {
                 self.estado.lock()["erro"] = json!(format!("Falha ao abrir Kokoro: {e}"));
             })?;
             s.rede = Some(rede);
-            *self.estado.lock() = json!({"pronta":true,"carregada":true,"na_placa":gpu,"erro":""});
+            *self.estado.lock() = situacao(true, true, gpu, "");
         }
         let r = s.rede.as_mut().unwrap().executar(tokens, estilo, ritmo);
         s.ultimo = Instant::now();
         if let Err(e) = &r {
             s.rede = None;
-            *self.estado.lock() = json!({"pronta":false,"carregada":false,"erro":e.to_string()});
+            *self.estado.lock() = situacao(false, false, false, &e.to_string());
         }
         r
     }

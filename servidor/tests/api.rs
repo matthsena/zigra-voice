@@ -80,9 +80,20 @@ impl Api {
         dados: Option<Vec<u8>>,
         status: u16,
     ) -> (Vec<u8>, HeaderMap) {
+        self.requisitar(metodo, &format!("/api{rota}"), headers, dados, status)
+    }
+    #[track_caller]
+    fn requisitar(
+        &self,
+        metodo: &str,
+        caminho: &str,
+        headers: &[(&str, &str)],
+        dados: Option<Vec<u8>>,
+        status: u16,
+    ) -> (Vec<u8>, HeaderMap) {
         let mut req = Request::builder()
             .method(metodo)
-            .uri(format!("http://127.0.0.1:{}/api{rota}", self.porta));
+            .uri(format!("http://127.0.0.1:{}{caminho}", self.porta));
         for (k, v) in headers {
             req = req.header(*k, *v);
         }
@@ -100,7 +111,7 @@ impl Api {
         assert_eq!(
             res.status().as_u16(),
             status,
-            "{metodo} {rota}: {}",
+            "{metodo} {caminho}: {}",
             String::from_utf8_lossy(&corpo[..corpo.len().min(300)])
         );
         (corpo, res.headers().clone())
@@ -441,14 +452,7 @@ fn projeto_versoes_e_exportacao() {
 fn site_embutido() {
     let api = api();
     let pagina = |rota: &str, headers: &[(&str, &str)], status| {
-        let mut req = Request::get(format!("http://127.0.0.1:{}{rota}", api.porta));
-        for (k, v) in headers {
-            req = req.header(*k, *v);
-        }
-        let mut res = api.agente.run(req.body(()).unwrap()).unwrap();
-        assert_eq!(res.status().as_u16(), status, "{rota}");
-        let corpo = res.body_mut().read_to_vec().unwrap();
-        (corpo, res.headers().clone())
+        api.requisitar("GET", rota, headers, None, status)
     };
     for rota in ["/", "/estudio/abc", "/vozes", "/api-local"] {
         assert!(pagina(rota, &[], 200).0.starts_with(b"<!doctype html>"));

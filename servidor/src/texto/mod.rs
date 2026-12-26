@@ -32,6 +32,11 @@ pub fn preparar(t: &str, idioma: &str) -> Result<String> {
     espeak::fonemas(&normalizar::limpar(t, idioma)?, idioma)
 }
 
+/// Reduz qualquer sequência de espaços a um só e apara as pontas.
+pub fn espacos(t: &str) -> String {
+    t.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn sem_links(t: &str) -> Cow<'_, str> {
     let limpo = re!(r"\[([^\[\]]+)\]\((?:[^()\n]|\([^()\n]*\))+\)").replace_all(t, "$1");
     match re!(r#"(?i)https?://\S*[^\s.,;:!?)\]>"'”’]"#).replace_all(&limpo, "") {

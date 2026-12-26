@@ -35,12 +35,7 @@ const IDIOMAS: [(&str, &str); 7] = [
 fn idioma(selecionado: &str) -> String {
     IDIOMAS
         .iter()
-        .map(|(k, v)| {
-            format!(
-                r#"<option value="{k}" {}>{v}</option>"#,
-                if *k == selecionado { "selected" } else { "" }
-            )
-        })
+        .map(|(k, v)| opcao(k, v, *k == selecionado))
         .collect()
 }
 fn pagina() -> usize {
@@ -159,11 +154,7 @@ fn codigo(linguagem: &str) {
     for b in lista("[data-act=codigo]") {
         let _ = b.set_attribute(
             "aria-pressed",
-            if attr(&b, "data-v") == linguagem {
-                "true"
-            } else {
-                "false"
-            },
+            &(attr(&b, "data-v") == linguagem).to_string(),
         );
     }
     let voz = json!(id).to_string();
@@ -288,14 +279,10 @@ fn eventos() {
             player::ouvir_em(&f, posicao.clamp(0., 1.));
             return;
         }
-        spawn_local(async move {
-            if let Err(e) = acao(&a, &v).await {
-                aviso(&e)
-            }
-        });
+        tarefa(async move { acao(&a, &v).await });
     });
     ouvir(&doc(), "input", |ev| {
-        let t = ev.target().unwrap().unchecked_into::<Element>();
+        let t = alvo(&ev);
         match t.id().as_str() {
             "texto" | "velocidade" | "idioma" => falas::alterar(),
             "busca" => falas::buscar(),
@@ -312,13 +299,9 @@ fn eventos() {
         }
     });
     ouvir(&doc(), "change", |ev| {
-        let t = ev.target().unwrap().unchecked_into::<Element>();
+        let t = alvo(&ev);
         match t.id().as_str() {
-            "importar" | "livro" => spawn_local(async move {
-                if let Err(e) = falas::importar(&t.id()).await {
-                    aviso(&e)
-                }
-            }),
+            "importar" | "livro" => tarefa(async move { falas::importar(&t.id()).await }),
             "referencia" => vozes::arquivo(),
             _ => (),
         }

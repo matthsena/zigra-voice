@@ -81,8 +81,7 @@ pub fn editor() {
           </div>
         </section>
       </div>
-      <section id="recentes"><div class="linha secao"><h2>Gerações recentes</h2><a class="mais" href="/historico">Ver histórico {}</a></div>
-        <div id="falas"></div></section>"#,
+      <section id="recentes">{}</section>"#,
             icon("text-align-start"),
             icon("upload"),
             icon("expand"),
@@ -93,7 +92,7 @@ pub fn editor() {
             botao("reset", "rotate-ccw", "Restaurar configurações"),
             idioma(&ler("idioma", "pt-br")),
             icon("chevron-down"),
-            icon("arrow-right")
+            recentes()
         ),
     );
     set("velocidade", &ler("velocidade", "1"));
@@ -105,6 +104,15 @@ pub fn editor() {
     if !ativo.is_empty() {
         ocupado(true);
         spawn_local(acompanhar(ativo))
+    }
+}
+fn recentes() -> String {
+    secao("Gerações recentes", "/historico", "Ver histórico") + r#"<div id="falas"></div>"#
+}
+/// Deixa de acompanhar uma geração ao reabrir a página.
+fn esquecer(id: &str) {
+    if ler("gerando", "") == id {
+        guardar("gerando", "")
     }
 }
 pub fn alterar() {
@@ -208,9 +216,7 @@ async fn acompanhar(id: String) {
             Ok(f) => aviso(&f.erro),
             Err(e) => aviso(&e),
         }
-        if ler("gerando", "") == id {
-            guardar("gerando", "")
-        }
+        esquecer(&id);
         ocupado(false);
         atualizar(false);
         break;
@@ -270,18 +276,16 @@ fn substituir() -> bool {
     let anterior = ler("texto", "");
     anterior.trim().is_empty()
         || anterior == ler("gerado", "")
-        || win()
-            .confirm_with_message("Substituir o texto atual do editor?")
-            .unwrap_or(false)
+        || confirmar("Substituir o texto atual do editor?")
 }
 pub fn historico() {
     html(
         "pagina",
         &format!(
             r#"<h1>Histórico</h1><p class="sub">Encontre, ouça e reutilize suas falas.</p>
-        <div class="busca">{}<input type="search" placeholder="Buscar por texto ou voz" aria-label="Buscar no histórico" id="busca"></div>
+        {}
         <div id="falas"></div><button class="btn centro" id="mais" data-act="mais" hidden>Mostrar mais</button>"#,
-            icon("search")
+            busca("busca", "Buscar por texto ou voz", "Buscar no histórico")
         ),
     );
     atualizar(false)
@@ -293,7 +297,7 @@ fn atualizar(mais: bool) {
     spawn_local(async move {
         let home = pagina() == 0;
         let limite = if home { 4 } else { 30 };
-        let busca = if home { String::new() } else { valor("busca") };
+        let termo = if home { String::new() } else { valor("busca") };
         let antes = if mais {
             FALAS.with_borrow(|f| f.last().map_or(0., |f| f.criada))
         } else {
@@ -301,11 +305,11 @@ fn atualizar(mais: bool) {
         };
         let path = format!(
             "/geracoes?busca={}&limite={limite}&antes={antes}",
-            url(&busca)
+            url(&termo)
         );
         match get::<Vec<Fala>>(&path).await {
             Ok(novas) => {
-                if !home && busca != valor("busca") {
+                if !home && termo != valor("busca") {
                     return;
                 }
                 if !home {
@@ -321,15 +325,7 @@ fn atualizar(mais: bool) {
                         return false;
                     }
                     if home && !existe("falas") {
-                        html(
-                            "recentes",
-                            &format!(
-                                r#"<div class="linha secao"><h2>Gerações recentes</h2>
-                            <a class="mais" href="/historico">Ver histórico {}</a></div>
-                            <div id="falas"></div>"#,
-                                icon("arrow-right")
-                            ),
-                        );
+                        html("recentes", &recentes());
                     }
                     if falas.is_empty() {
                         html("falas", r#"<p class="vazio">Nenhuma fala encontrada.</p>"#)
@@ -361,13 +357,13 @@ fn linha(f: &Fala) -> String {
     let resumo = f.texto.chars().take(155).collect::<String>();
     format!(
         r#"<article class="fala">
-        <button class="playbtn" data-act="tocar-fala" data-v="{id}" data-track="{id}" title="Ouvir fala" aria-label="Ouvir fala">{}</button>
+        {}
         <div class="flex resumo"><button class="truncate" data-act="opcoes" data-v="{id}">{}</button><small>{} {} <i></i> {meta}</small></div>
         <button data-act="tocar-fala" class="onda" data-v="{id}" aria-label="Ouvir a partir deste ponto">{}</button>
         <span class="duracao">{}</span>
         {}{}
     </article>"#,
-        icon("play"),
+        tocar("tocar-fala", id, id, "Ouvir fala"),
         esc(&resumo),
         vozes::orb(&f.voz),
         esc(&f.voz_nome),
@@ -384,7 +380,7 @@ fn linha(f: &Fala) -> String {
 pub fn obter(id: &str) -> Option<Fala> {
     FALAS.with_borrow(|fs| fs.iter().find(|f| f.id == id).cloned())
 }
-pub fn downloads(base: &str) -> String {
+fn downloads(base: &str) -> String {
     ["mp3", "wav"]
         .iter()
         .map(|f| {
@@ -395,6 +391,12 @@ pub fn downloads(base: &str) -> String {
             )
         })
         .collect()
+}
+pub fn baixar(titulo: &str, base: &str) {
+    modal(
+        titulo,
+        &format!(r#"<div class="acoes">{}</div>"#, downloads(base)),
+    )
 }
 pub async fn acao(a: &str, v: &str) -> Res {
     match a {
@@ -434,13 +436,7 @@ pub async fn acao(a: &str, v: &str) -> Res {
             aviso("Configurações restauradas.")
         }
         "mais" => atualizar(true),
-        "baixar" => modal(
-            "Baixar áudio",
-            &format!(
-                r#"<div class="acoes">{}</div>"#,
-                downloads(&format!("/api/geracoes/{v}/audio"))
-            ),
-        ),
+        "baixar" => baixar("Baixar áudio", &format!("/api/geracoes/{v}/audio")),
         "opcoes" => {
             let f = obter(v).ok_or("Fala indisponível.")?;
             modal(
@@ -452,11 +448,9 @@ pub async fn acao(a: &str, v: &str) -> Res {
                     esc(&f.texto),
                     icon("rotate-ccw"),
                     botao_v("copiar", "transcricao", "copy", "Copiar texto"),
-                    if f.estado == "pronta" {
-                        downloads(&format!("/api/geracoes/{v}/audio"))
-                    } else {
-                        String::new()
-                    },
+                    quando(f.estado == "pronta", || downloads(&format!(
+                        "/api/geracoes/{v}/audio"
+                    ))),
                     botao_v("apagar", v, "trash-2", "Excluir fala")
                 ),
             );
@@ -473,15 +467,10 @@ pub async fn acao(a: &str, v: &str) -> Res {
             ir("/")
         }
         "cancelar" | "apagar"
-            if a == "cancelar"
-                || win()
-                    .confirm_with_message("Excluir esta fala e seu arquivo de áudio?")
-                    .unwrap_or(false) =>
+            if a == "cancelar" || confirmar("Excluir esta fala e seu arquivo de áudio?") =>
         {
             if pagina() == 0 && attr(&el("cancelar"), "data-v") == v {
-                if ler("gerando", "") == v {
-                    guardar("gerando", "")
-                }
+                esquecer(v);
                 ocupado(false);
             }
             if player::chave() == v {

@@ -93,6 +93,12 @@ fn libs() -> PathBuf {
     pasta("ZIGRA_LIBS", ".cache/zigra-voice")
 }
 
+fn criar_pasta_de(arquivo: &Path) -> Result<()> {
+    Ok(fs::create_dir_all(
+        arquivo.parent().context("Pasta ausente")?,
+    )?)
+}
+
 /// Só um processo instala por vez em cada pasta.
 fn travar(dir: &Path) -> Result<fs::File> {
     fs::create_dir_all(dir)?;
@@ -149,8 +155,10 @@ fn tentar(url: &str, sha: &str, destino: &Path) -> Result<()> {
     if terminal {
         eprintln!();
     }
-    let obtido: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    ensure!(obtido == sha, "{nome} chegou diferente do esperado");
+    ensure!(
+        hexa(hash.finalize()) == sha,
+        "{nome} chegou diferente do esperado"
+    );
     Ok(())
 }
 
@@ -162,7 +170,7 @@ pub fn modelos(dir: &Path) -> Result<()> {
     let _trava = travar(dir)?;
     for (origem, nome, sha) in MODELOS.into_iter().filter(|m| falta(m.1)) {
         let destino = dir.join(nome);
-        fs::create_dir_all(destino.parent().context("Pasta ausente")?)?;
+        criar_pasta_de(&destino)?;
         let parcial = dir.join(format!("{nome}.parcial"));
         let arquivo = nome.rsplit('/').next().unwrap_or(nome);
         baixar(&format!("{origem}/{arquivo}"), sha, &parcial)?;
@@ -224,7 +232,7 @@ fn tar(origem: impl Read, destino: &Path) -> Result<()> {
             "Caminho inválido no pacote"
         );
         let final_ = destino.join(&caminho);
-        fs::create_dir_all(final_.parent().context("Pasta ausente")?)?;
+        criar_pasta_de(&final_)?;
         item.unpack(final_)?;
         achou |= biblioteca;
     }
@@ -254,7 +262,7 @@ fn zip_espeak(arquivo: fs::File, destino: &Path) -> Result<()> {
                 || caminho.ends_with("libespeak-ng.so"))
         {
             let final_ = destino.join(caminho);
-            fs::create_dir_all(final_.parent().context("Pasta ausente")?)?;
+            criar_pasta_de(&final_)?;
             io::copy(&mut item, &mut fs::File::create(final_)?)?;
         }
     }

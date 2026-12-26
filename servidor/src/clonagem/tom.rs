@@ -16,8 +16,8 @@ struct Candidato {
 }
 
 struct Analise {
-    fft: std::sync::Arc<dyn rustfft::Fft<f64>>,
-    inversa: std::sync::Arc<dyn rustfft::Fft<f64>>,
+    fft: Arc<dyn Fft<f64>>,
+    inversa: Arc<dyn Fft<f64>>,
     janela: Vec<f64>,
     norma: Vec<f64>,
     nucleo: [[f64; 35]; 9],
@@ -26,11 +26,11 @@ struct Analise {
 
 impl Analise {
     fn nova() -> Self {
-        let mut p = FftPlanner::new();
+        let [fft, inversa] = fourier(FFT);
         let janela = hann(JANELA, JANELA - 1);
         let mut a = Self {
-            fft: p.plan_fft_forward(FFT),
-            inversa: p.plan_fft_inverse(FFT),
+            fft,
+            inversa,
             janela,
             norma: Vec::new(),
             nucleo: std::array::from_fn(|i| {
@@ -121,12 +121,7 @@ impl Analise {
         let primeiro = 0.5 * duracao - 0.5 * (n - 1) as f64 * 0.01;
         let media = som.iter().sum::<f64>() / som.len() as f64;
         let pico = som.iter().map(|s| (s - media).abs()).fold(1e-12, f64::max);
-        let e: Vec<_> = som
-            .as_chunks::<{ TAXA / 100 }>()
-            .0
-            .iter()
-            .map(|q| rms(q))
-            .collect();
+        let e = volumes::<{ TAXA / 100 }>(som);
         let mut energia = Vec::with_capacity(n);
         let mut caminho: Vec<Vec<Candidato>> = Vec::with_capacity(n);
         for i in 0..n {

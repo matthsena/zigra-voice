@@ -19,7 +19,7 @@ pub(super) fn mel(som: &[f64]) -> Vec<f32> {
     let janela: Vec<_> = (0..400)
         .map(|i| 0.54 - 0.46 * (2. * PI * i as f64 / 399.).cos())
         .collect();
-    let fft = FftPlanner::new().plan_fft_forward(512);
+    let fft = fourier(512)[0].clone();
     let mut buf = vec![Complex::default(); 512];
     let mut saida = Vec::new();
     let mut soma = [0.; 80];
@@ -54,7 +54,7 @@ pub(super) fn mel(som: &[f64]) -> Vec<f32> {
 pub(super) fn inclinacao(som: &[f64]) -> f64 {
     let s = entrada::reamostrar(som, TAXA, 24000);
     let janela = hann(1024, 1024);
-    let fft = FftPlanner::new().plan_fft_forward(1024);
+    let fft = fourier(1024)[0].clone();
     let mut buf = vec![Complex::default(); 1024];
     let mut pot = [0.; 171];
     let mut n = 0.;

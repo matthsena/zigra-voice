@@ -4,7 +4,7 @@
 use super::*;
 use anyhow::ensure;
 use ort::value::Tensor;
-use rustfft::{FftPlanner, num_complex::Complex};
+use rustfft::{Fft, FftPlanner, num_complex::Complex};
 use safetensors::{Dtype, SafeTensors};
 use std::{f64::consts::PI, io::Write, path::Path};
 
@@ -21,6 +21,15 @@ const METADE: usize = 128;
 
 fn rms(v: &[f64]) -> f64 {
     (v.iter().map(|x| x * x).sum::<f64>() / v.len().max(1) as f64).sqrt()
+}
+/// Volume de cada quadro completo de N amostras.
+fn volumes<const N: usize>(som: &[f64]) -> Vec<f64> {
+    som.as_chunks::<N>().0.iter().map(|q| rms(q)).collect()
+}
+/// Transformada de Fourier direta e inversa.
+fn fourier(n: usize) -> [Arc<dyn Fft<f64>>; 2] {
+    let mut p = FftPlanner::new();
+    [p.plan_fft_forward(n), p.plan_fft_inverse(n)]
 }
 fn maximo(v: &[f64]) -> f64 {
     v.iter().copied().fold(0., f64::max)
@@ -97,12 +106,7 @@ impl Tabelas {
                 t.dtype() == Dtype::F32 && t.shape() == forma,
                 "Formato inesperado em {nome}"
             );
-            Ok(t.data()
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|b| f32::from_le_bytes(*b))
-                .collect())
+            Ok(vozes::decimais(t.data()))
         };
         let vozes = texto("blend_names")?.split(',').count();
         let escala = texto("blend_scale")?

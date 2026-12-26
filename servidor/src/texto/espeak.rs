@@ -79,7 +79,7 @@ impl Espeak {
             .replace(['\n', '\r'], " ")
             .replace("_ ", " ");
         let sem_idioma = re!(r"\([^()]*\)").replace_all(&bruto, "");
-        saida.push_str(&sem_idioma.split_whitespace().collect::<Vec<_>>().join(" "));
+        saida.push_str(&espacos(&sem_idioma));
         Ok(())
     }
 

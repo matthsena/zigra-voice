@@ -101,6 +101,9 @@ fn agora() -> f64 {
 fn id() -> String {
     Uuid::new_v4().simple().to_string()
 }
+fn hexa(bytes: impl AsRef<[u8]>) -> String {
+    bytes.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+}
 fn id_valido(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }

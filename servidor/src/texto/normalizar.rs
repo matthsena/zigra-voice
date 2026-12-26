@@ -733,5 +733,5 @@ pub(super) fn limpar(t: &str, idioma: &str) -> Result<String> {
         );
     }
     trocar!(s, r"(?<!\s)\s+(?=[.,…](?:\s|$))", "");
-    Ok(s.split_whitespace().collect::<Vec<_>>().join(" "))
+    Ok(espacos(&s))
 }

@@ -5,7 +5,7 @@ use super::*;
 
 pub(super) fn ritmo(som: &[f64]) -> f64 {
     let mut energia = vec![0.];
-    energia.extend(som.as_chunks::<{ TAXA / 100 }>().0.iter().map(|q| rms(q)));
+    energia.extend(volumes::<{ TAXA / 100 }>(som));
     energia.push(0.);
     let e: Vec<f64> = energia
         .windows(3)
@@ -47,13 +47,11 @@ fn fundamental(v: &[f64], inicio: usize, tol: f64) -> usize {
 
 pub(super) fn teto(som: &[f64]) -> f64 {
     const N: usize = 4096;
-    let mut planner = FftPlanner::new();
-    let fft = planner.plan_fft_forward(N);
-    let inversa = planner.plan_fft_inverse(N);
+    let [fft, inversa] = fourier(N);
     let janela = hann(N, N);
     let mut ceps = [0.; 267];
     let mut buf = vec![Complex::default(); N];
-    let energia: Vec<_> = som.as_chunks::<N>().0.iter().map(|q| rms(q)).collect();
+    let energia = volumes::<N>(som);
     let limite = quantil(&energia, 0.7);
     let mut n = 0;
     for (quadro, e) in som.as_chunks::<N>().0.iter().zip(energia) {
@@ -88,9 +86,7 @@ fn periodos(som: &[f64], baixo: f64, alto: f64) -> Vec<usize> {
     const N: usize = 1152;
     let inicio = (16000. / alto) as usize;
     let fim = (16000. / baixo) as usize;
-    let mut planner = FftPlanner::new();
-    let fft = planner.plan_fft_forward(N);
-    let inversa = planner.plan_fft_inverse(N);
+    let [fft, inversa] = fourier(N);
     let mut x = vec![Complex::default(); N];
     let mut y = x.clone();
     let mut e = [0.; N + 1];
@@ -120,7 +116,7 @@ fn periodos(som: &[f64], baixo: f64, alto: f64) -> Vec<usize> {
 }
 
 pub(super) fn medir(som: &[f64], alto: f64) -> [f64; 2] {
-    let e: Vec<_> = som.as_chunks::<320>().0.iter().map(|q| rms(q)).collect();
+    let e = volumes::<320>(som);
     let limiar = maximo(&e) * 0.1;
     let mut baixo = 60.;
     let mut notas = vec![];

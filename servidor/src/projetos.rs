@@ -26,6 +26,7 @@ pub struct Projeto {
     #[serde(skip_deserializing)]
     falas: HashMap<String, Fala>,
 }
+const TITULO: usize = 120;
 const CONFLITO: &str =
     "Este projeto mudou em outra aba. As suas alterações ainda não foram salvas.";
 impl Projeto {
@@ -98,14 +99,14 @@ pub async fn novo(State(s): State<App>, Json(p): Json<Novo>) -> Api<(Code, Json<
         if p.texto.chars().count() > 1_000_000 {
             return Err(recusar("O campo texto passa do limite de 1000000 letras."));
         }
-        if p.titulo.chars().count() > 120 {
+        if p.titulo.chars().count() > TITULO {
             return Err(recusar("Use até 120 caracteres no título."));
         }
         s.vozes.obter(&p.voz)?;
         let mut textos = if p.texto.is_empty() {
             vec![]
         } else {
-            texto::em_blocos(&p.texto, 50_000, 2000)
+            texto::em_blocos(&p.texto, banco::LETRAS, 2000)
         };
         if textos.is_empty() {
             textos.push(String::new())
@@ -160,15 +161,15 @@ pub async fn salvar(
     bloquear(move || {
         banco::validar_idioma(&p.idioma)?;
         let mut ids = HashSet::new();
-        if p.titulo.chars().count() > 120
+        if p.titulo.chars().count() > TITULO
             || !(1..=10_000).contains(&p.blocos.len())
             || p.blocos.iter().any(|b| {
                 b.id.is_empty()
                     || b.id.len() > 40
                     || !ids.insert(&b.id)
-                    || b.texto.chars().count() > 50_000
+                    || b.texto.chars().count() > banco::LETRAS
                     || b.voz.chars().count() > 400
-                    || !(0.5..=2.).contains(&b.velocidade)
+                    || !banco::ritmo_valido(b.velocidade)
             })
         {
             return Err(recusar("Verifique os blocos e o título do projeto."));

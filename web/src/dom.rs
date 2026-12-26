@@ -91,6 +91,40 @@ pub fn botao_v(a: &str, v: &str, i: &str, rotulo: &str) -> String {
         icon(i)
     )
 }
+/// Botão que toca uma faixa e vira pausa enquanto ela está ativa.
+pub fn tocar(a: &str, v: &str, faixa: &str, rotulo: &str) -> String {
+    format!(
+        r#"<button class="playbtn {a}" data-act="{a}" data-v="{}" data-track="{}" title="{rotulo}" aria-label="{rotulo}">{}</button>"#,
+        esc(v),
+        esc(faixa),
+        icon("play")
+    )
+}
+pub fn opcao(valor: &str, rotulo: &str, selecionada: bool) -> String {
+    format!(
+        r#"<option value="{}" {}>{}</option>"#,
+        esc(valor),
+        if selecionada { "selected" } else { "" },
+        esc(rotulo)
+    )
+}
+pub fn busca(id: &str, dica: &str, rotulo: &str) -> String {
+    format!(
+        r#"<div class="busca">{}<input type="search" placeholder="{dica}" aria-label="{rotulo}" id="{id}"></div>"#,
+        icon("search")
+    )
+}
+/// Título de uma seção com o link para a página completa.
+pub fn secao(titulo: &str, href: &str, link: &str) -> String {
+    format!(
+        r#"<div class="linha secao"><h2>{titulo}</h2><a class="mais" href="{href}">{link} {}</a></div>"#,
+        icon("arrow-right")
+    )
+}
+/// HTML opcional.
+pub fn quando(b: bool, html: impl FnOnce() -> String) -> String {
+    b.then(html).unwrap_or_default()
+}
 pub fn dialog() -> HtmlDialogElement {
     el("dialog").unchecked_into()
 }
@@ -124,6 +158,17 @@ pub fn aviso(s: &str) {
     mostrar("aviso", true);
     AVISO.set(Some(Timeout::new(5000, || mostrar("aviso", false))));
 }
+pub fn confirmar(pergunta: &str) -> bool {
+    win().confirm_with_message(pergunta).unwrap_or(false)
+}
+/// Executa sem esperar e mostra a falha, se houver.
+pub fn tarefa(f: impl Future<Output = Res> + 'static) {
+    spawn_local(async {
+        if let Err(e) = f.await {
+            aviso(&e)
+        }
+    })
+}
 pub fn ler(k: &str, padrao: &str) -> String {
     win()
         .local_storage()
@@ -142,6 +187,9 @@ pub fn ouvir(t: &EventTarget, evento: &str, f: impl FnMut(Event) + 'static) {
     t.add_event_listener_with_callback(evento, cb.as_ref().unchecked_ref())
         .unwrap();
     cb.forget();
+}
+pub fn alvo(ev: &Event) -> Element {
+    ev.target().unwrap().unchecked_into()
 }
 pub fn duracao(t: f64) -> String {
     let s = t.round() as u32;
