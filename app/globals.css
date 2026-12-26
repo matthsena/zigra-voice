@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+/* A interface é neutra; a cor vem da voz. --matiz é calculado dos números de cada uma. */
+:root {
+  color-scheme: light dark;
+  --matiz: 220;
+  --fundo: light-dark(oklch(0.975 0.003 240), oklch(0.165 0.008 255));
+  --painel: light-dark(oklch(1 0 0), oklch(0.2 0.009 255));
+  --campo: light-dark(oklch(0.95 0.004 240), oklch(0.25 0.01 255));
+  --linha: light-dark(oklch(0.9 0.006 240), oklch(0.3 0.011 255));
+  --tinta: light-dark(oklch(0.21 0.015 255), oklch(0.95 0.004 240));
+  --suave: light-dark(oklch(0.49 0.014 255), oklch(0.7 0.012 250));
+  --erro: light-dark(oklch(0.5 0.18 25), oklch(0.76 0.13 25));
+}
+
+@theme inline {
+  --font-sans: var(--fonte);
+  --color-fundo: var(--fundo);
+  --color-painel: var(--painel);
+  --color-campo: var(--campo);
+  --color-linha: var(--linha);
+  --color-tinta: var(--tinta);
+  --color-suave: var(--suave);
+  --color-erro: var(--erro);
+  --radius-lg: 10px;
+}
+
+@layer base {
+  /* Calculadas em cada elemento, para valer o --matiz mais próximo. */
+  *,
+  ::before,
+  ::after {
+    --voz: light-dark(oklch(0.52 0.15 var(--matiz)), oklch(0.76 0.13 var(--matiz)));
+    --voz-clara: light-dark(oklch(0.94 0.035 var(--matiz)), oklch(0.3 0.045 var(--matiz)));
+    --sobre-voz: light-dark(oklch(1 0 0), oklch(0.18 0.03 var(--matiz)));
+  }
+  body {
+    background: var(--fundo);
+    color: var(--tinta);
+  }
+  button:not(:disabled),
+  select,
+  summary,
+  label:has(input[type="checkbox"], input[type="file"]) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--voz);
+    outline-offset: 2px;
+  }
+  h1,
+  h2 {
+    text-wrap: balance;
+  }
+  dialog {
+    margin: auto;
+    color: inherit;
+  }
+  dialog::backdrop {
+    background: oklch(0.1 0.01 255 / 0.45);
+  }
+}
+
+@utility faixa-deslizante {
+  appearance: none;
+  height: 20px;
+  width: 100%;
+  background: linear-gradient(var(--voz), var(--voz)) 0 50% / var(--parte) 4px no-repeat, linear-gradient(var(--linha), var(--linha)) 0 50% / 100% 4px no-repeat;
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--painel);
+    border: 2px solid var(--voz);
+  }
+  &::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--painel);
+    border: 2px solid var(--voz);
+  }
+}
+
+/* O campo cresce com o texto: uma cópia invisível dele dá a altura. */
+@utility campo-que-cresce {
+  display: grid;
+  &::after {
+    content: attr(data-texto) " ";
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    visibility: hidden;
+  }
+  &::after,
+  & > textarea {
+    grid-area: 1 / 1;
+    font: inherit;
+    padding: 0;
+    min-width: 0;
+  }
+  & > textarea {
+    resize: none;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
