@@ -1,0 +1,8 @@
+[" \n ", 20, 10, []]
+["Um.\n\nDois.\nTrês.", 20, 10, ["Um.", "Dois.", "Três."]]
+["Um.\n\n***\n\nDois.\n[pausa 2s]", 20, 10, ["Um.\n***", "Dois.\n[pausa 2s]"]]
+["***\n[pausa 1s]\nUm.\nDois.", 20, 10, ["***\n[pausa 1s]\nUm.", "Dois."]]
+["***", 20, 10, ["***"]]
+["Primeira frase. Segunda frase. Terceira.", 20, 10, ["Primeira frase.", "Segunda frase.", "Terceira."]]
+["umapalavramuitocompridamesmo assim", 20, 10, ["umapalavramuitocompr", "idamesmo assim"]]
+["uma frase sem nenhum ponto no meio", 20, 10, ["uma frase sem nenhum", "ponto no meio"]]
