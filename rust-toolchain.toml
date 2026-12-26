@@ -1,0 +1,5 @@
+# O rustup instala o que faltar aqui no primeiro `cargo run`.
+[toolchain]
+channel = "stable"
+targets = ["wasm32-unknown-unknown"]
+components = ["clippy", "rustfmt"]

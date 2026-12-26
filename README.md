@@ -4,15 +4,17 @@ Estúdio de voz local com [Kokoro 1.0](https://huggingface.co/hexgrad/Kokoro-82M
 
 ## Iniciar
 
-Em Linux x86-64, use Bash, Rust estável com `rustup` e Cargo, ferramentas de compilação C/C++ (`build-essential` em Debian/Ubuntu), `curl`, `gzip`, `unzip` e `xz`. O navegador precisa aceitar WebAssembly. Não é preciso instalar Python nem Node.js.
+Em Linux x86-64, instale o Rust com o [rustup](https://rustup.rs) e um compilador C/C++ (`build-essential` em Debian/Ubuntu). Depois, na pasta do projeto:
 
 ```bash
-./iniciar.sh
+cargo run --release
 ```
 
-Abra [localhost:3000](http://localhost:3000). Para desligar, pressione **Ctrl+C** no terminal onde iniciou o servidor.
+Abra [localhost:3000](http://localhost:3000) em um navegador com WebAssembly. Para desligar, pressione **Ctrl+C** no terminal onde iniciou o servidor.
 
-Na primeira execução, o script instala o alvo WebAssembly e o `wasm-bindgen-cli` correspondente, compila o site e o servidor e baixa os modelos e as bibliotecas nativas que faltam: ONNX Runtime e eSpeak NG. Com uma placa NVIDIA, baixa também o ONNX Runtime para CUDA 12 e as bibliotecas da NVIDIA que não encontrar no sistema, cerca de 3,3 GB em disco. Para dispensar a placa e esse download, use `ZIGRA_DISPOSITIVO=cpu ./iniciar.sh`. Cada biblioteca é conferida por SHA-256. Os modelos existentes do Super Fone são reaproveitados.
+O Cargo compila o site e o servidor em um único executável. Na primeira execução, o programa baixa o que faltar e confere cada arquivo por SHA-256: os modelos (cerca de 260 MB), o ONNX Runtime e o eSpeak NG. Com uma placa NVIDIA, baixa também o ONNX Runtime para CUDA 12 e as bibliotecas da NVIDIA, se o sistema não tiver todas, cerca de 3,3 GB em disco. Para dispensar a placa e esse download, use `ZIGRA_DISPOSITIVO=cpu cargo run --release`. Os modelos existentes do Super Fone são reaproveitados.
+
+Para usar o programa sem a pasta do projeto, rode `cargo install --path servidor` e depois `zigra-voice`.
 
 ## Produzir uma narração
 
@@ -66,8 +68,10 @@ Para fazer um backup, feche o servidor e copie as pastas de dados e vozes. A pas
 
 ## Arquitetura e memória
 
-- `web/`: interface em Rust compilada para WebAssembly. `web-sys` interage com o DOM, áudio e microfone. `wasm-bindgen` gera a ponte JavaScript carregada por `web/static/inicio.js`. A fonte, os ícones e a identidade visual da Zigra são servidos localmente.
+- `web/`: interface em Rust compilada para WebAssembly. `web-sys` interage com o DOM, áudio e microfone. `wasm-bindgen` gera a ponte JavaScript carregada por `web/static/inicio.js`.
+- `servidor/build.rs`: compila o site e embute no executável as páginas, a fonte, os ícones e a identidade visual da Zigra.
 - `servidor/src/`: servidor Rust com Axum, SQLite, filas separadas para editor e Estúdio, inferência por ONNX Runtime e codificação MP3. O streaming usa buffers limitados. A exportação lê cada bloco em sequência.
+- `servidor/src/instalar.rs`: baixa os modelos e as bibliotecas nativas e informa onde elas estão aos processos de síntese e clonagem.
 - `servidor/src/texto/`: divide o texto em trechos, escreve números e abreviações por extenso e obtém os fonemas pela biblioteca eSpeak NG.
 - `servidor/src/clonagem/`: lê a gravação, mede timbre, tom e ritmo e monta a voz com o modelo ONNX do inno-kokoro.
 
@@ -78,16 +82,15 @@ A primeira fala carrega a Kokoro em um processo separado do mesmo executável. E
 ## Desenvolvimento e testes
 
 ```bash
-./iniciar.sh build    # compila em release, sem iniciar o servidor
-./iniciar.sh dev      # compila e inicia em modo debug
-./iniciar.sh testar   # todos os testes, com os modelos reais, na CPU
-cargo test --workspace --locked   # só os testes que dispensam modelos
+cargo run                         # compilação mais rápida, para desenvolver
+cargo test --workspace            # só os testes que dispensam downloads
+cargo test --workspace -- --include-ignored   # todos, com os modelos reais, na CPU
 cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo clippy -p zigra-web --target wasm32-unknown-unknown --locked -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p zigra-web --target wasm32-unknown-unknown -- -D warnings
 ```
 
-Após editar Rust, rode o script novamente. Para alterações de CSS ou HTML, atualize o navegador. Os testes de ponta a ponta (`servidor/tests/api.rs`) iniciam o servidor em uma porta livre, geram uma referência sintética para a clonagem e descartam os dados ao final. Os arquivos `.jsonl` em `servidor/src/texto/` guardam as leituras e pronúncias esperadas.
+Após editar qualquer arquivo, inclusive CSS e HTML, rode `cargo run` novamente. Compilar não interrompe um servidor que já está no ar. Os testes de ponta a ponta (`servidor/tests/api.rs`) iniciam o servidor em uma porta livre, geram uma referência sintética para a clonagem e descartam os dados ao final. Os arquivos `.jsonl` em `servidor/src/texto/` guardam as leituras e pronúncias esperadas.
 
 ## Créditos
 

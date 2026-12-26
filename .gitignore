@@ -1,5 +1,4 @@
 /target/
-/web/static/pkg/
 .DS_Store
 *.pem
 .env*

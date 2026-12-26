@@ -2,7 +2,6 @@ use super::*;
 use axum::extract::Multipart;
 use std::{
     io::{Read, Write},
-    process::Command,
     sync::LazyLock,
 };
 use unicode_normalization::UnicodeNormalization;
@@ -388,8 +387,9 @@ pub async fn clonar(State(s): State<App>, mut form: Multipart) -> Api<(Code, Jso
     bloquear(move || {
         let nome = novo_nome(&nome)?;
         app.vozes.livre(&nome)?;
-        let saida = Command::new(env::current_exe()?)
-            .arg("--clonar")
+        let saida = app
+            .nativas
+            .processo("--clonar")
             .arg(audio)
             .arg(app.modelos.join("inno-kokoro/model.safetensors"))
             .output()?;

@@ -2,7 +2,7 @@ use super::*;
 use ort::{ep, session::Session, value::Tensor};
 use std::{
     io::{BufRead, Read, Write},
-    process::{Child, Command, Stdio},
+    process::{Child, Stdio},
     time::Instant,
 };
 
@@ -10,10 +10,10 @@ use std::{
 // Session. Um processo Rust por sessão libera também esses recursos ao sair.
 struct Inferencia(Child);
 impl Inferencia {
-    fn abrir(caminho: &std::path::Path) -> Result<(Self, bool)> {
+    fn abrir(nativas: &instalar::Nativas, caminho: &std::path::Path) -> Result<(Self, bool)> {
         let mut processo = Self(
-            Command::new(env::current_exe()?)
-                .arg("--inferir")
+            nativas
+                .processo("--inferir")
                 .arg(caminho)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
@@ -56,10 +56,8 @@ impl Drop for Inferencia {
 }
 /// Abre um modelo na placa, se pedido e possível, ou no processador.
 pub fn sessao(caminho: &std::path::Path, mut gpu: bool) -> Result<(Session, bool)> {
-    let env = ort::init_from(
-        env::var("ORT_DYLIB_PATH").context("Use ./iniciar.sh para configurar o ONNX Runtime.")?,
-    )?
-    .build()?;
+    let env =
+        ort::init_from(env::var("ORT_DYLIB_PATH").context("ONNX Runtime ausente")?)?.build()?;
     let abrir = |gpu: bool| -> ort::Result<Session> {
         let mut b = Session::builder(&env)?
             .with_log_level(ort::logging::LogLevel::Error)?
@@ -87,8 +85,7 @@ pub fn sessao(caminho: &std::path::Path, mut gpu: bool) -> Result<(Session, bool
     Ok((rede, gpu))
 }
 pub fn executar(caminho: PathBuf) -> Result<()> {
-    let gpu = env::var("ZIGRA_DISPOSITIVO").as_deref() != Ok("cpu")
-        && std::path::Path::new("/dev/nvidia0").exists();
+    let gpu = env::var("ZIGRA_DISPOSITIVO").as_deref() != Ok("cpu");
     let (mut rede, gpu) = sessao(&caminho, gpu)?;
     let mut saida = std::io::BufWriter::new(std::io::stdout().lock());
     saida.write_all(&[gpu as u8])?;
@@ -109,24 +106,21 @@ struct Sessao {
 }
 pub struct Motor {
     caminho: PathBuf,
+    nativas: Arc<instalar::Nativas>,
     vocab: HashMap<char, i64>,
     interno: Mutex<Sessao>,
     estado: Mutex<Value>,
     espera: Duration,
 }
 impl Motor {
-    pub fn novo(modelos: &std::path::Path) -> Result<Self> {
+    pub fn novo(modelos: &std::path::Path, nativas: Arc<instalar::Nativas>) -> Result<Self> {
         #[derive(Deserialize)]
         struct Config {
             vocab: HashMap<char, i64>,
         }
-        let caminho = modelos.join("kokoro-v1.0.fp16-gpu.onnx");
-        anyhow::ensure!(
-            caminho.is_file(),
-            "Rode ./baixar_modelos.sh para obter a Kokoro."
-        );
         Ok(Self {
-            caminho,
+            caminho: modelos.join("kokoro-v1.0.fp16-gpu.onnx"),
+            nativas,
             vocab: serde_json::from_str::<Config>(include_str!("kokoro.json"))?.vocab,
             interno: Mutex::new(Sessao {
                 rede: None,
@@ -196,7 +190,7 @@ impl Motor {
         let mut s = self.interno.lock();
         if s.rede.is_none() {
             *self.estado.lock() = json!({"pronta":false,"carregada":false,"erro":""});
-            let (rede, gpu) = Inferencia::abrir(&self.caminho).inspect_err(|e| {
+            let (rede, gpu) = Inferencia::abrir(&self.nativas, &self.caminho).inspect_err(|e| {
                 self.estado.lock()["erro"] = json!(format!("Falha ao abrir Kokoro: {e}"));
             })?;
             s.rede = Some(rede);

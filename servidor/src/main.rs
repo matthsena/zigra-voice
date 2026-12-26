@@ -1,8 +1,10 @@
 mod audio;
 mod banco;
 mod clonagem;
+mod instalar;
 mod motor;
 mod projetos;
+mod site;
 mod texto;
 mod vozes;
 
@@ -28,7 +30,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::Semaphore;
-use tower_http::services::{ServeDir, ServeFile};
+use tower_http::services::ServeFile;
 use uuid::Uuid;
 
 type App = Arc<Servidor>;
@@ -48,6 +50,7 @@ struct Servidor {
     db: Mutex<Connection>,
     dados: PathBuf,
     modelos: PathBuf,
+    nativas: Arc<instalar::Nativas>,
     vozes: vozes::Catalogo,
     motor: motor::Motor,
     filas: [mpsc::Sender<String>; 2],
@@ -206,7 +209,7 @@ fn rotas(app: App) -> Router {
         .with_state(app);
     let mut site = Router::new()
         .nest("/api", api)
-        .nest_service("/static", ServeDir::new("web/static").precompressed_gzip());
+        .route("/static/{*caminho}", get(site::estatico));
     for caminho in [
         "/",
         "/estudio",
@@ -217,29 +220,40 @@ fn rotas(app: App) -> Router {
         "/misturar",
         "/api-local",
     ] {
-        site = site.route_service(caminho, ServeFile::new("web/index.html"));
+        site = site.route(caminho, get(site::pagina));
     }
     site.layer(middleware::from_fn(local))
 }
 
-#[tokio::main(worker_threads = 2)]
-async fn main() -> Result<()> {
-    if env::args().nth(1).as_deref() == Some("--inferir") {
-        return motor::executar(env::args_os().nth(2).context("Modelo ausente")?.into());
+fn main() -> Result<()> {
+    // SAFETY: ainda não há outras threads.
+    unsafe {
+        // Só o dono lê as falas e as vozes.
+        libc::umask(0o077);
+        // Evita que cada thread retenha sua própria arena de memória.
+        #[cfg(target_env = "gnu")]
+        libc::mallopt(libc::M_ARENA_MAX, 2);
     }
-    if env::args().nth(1).as_deref() == Some("--clonar") {
-        let arquivo = |i| env::args_os().nth(i).map(PathBuf::from);
-        return clonagem::executar(
-            &arquivo(2).context("Gravação ausente")?,
-            &arquivo(3).context("Modelo ausente")?,
-        );
+    let arg = |i| env::args_os().nth(i).map(PathBuf::from);
+    match env::args().nth(1).as_deref() {
+        Some("--inferir") => motor::executar(arg(2).context("Modelo ausente")?),
+        Some("--clonar") => clonagem::executar(
+            &arg(2).context("Gravação ausente")?,
+            &arg(3).context("Modelo ausente")?,
+        ),
+        Some("--cuda") => instalar::conferir_cuda(),
+        Some(outro) => anyhow::bail!("Opção desconhecida: {outro}"),
+        None => servir(),
     }
+}
+
+fn servir() -> Result<()> {
     let porta = env::var("PORT")
         .unwrap_or_else(|_| "3000".into())
         .parse::<u16>()?;
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", porta))
-        .await
-        .context("Porta ocupada. Tente PORT=3001 ./iniciar.sh")?;
+    let listener = std::net::TcpListener::bind(("127.0.0.1", porta))
+        .context("Porta ocupada. Tente PORT=3001 cargo run --release")?;
+    listener.set_nonblocking(true)?;
     let dados = pasta("SUPER_VOZ_DADOS", ".local/share/super-voz");
     let modelos = pasta("SUPER_VOZ_MODELOS", ".cache/super-fone");
     let vozes = pasta("SUPER_VOZ_VOZES", ".local/share/super-fone/vozes/kokoro");
@@ -249,14 +263,18 @@ async fn main() -> Result<()> {
     let lock = fs::File::create(dados.join(".zigra.lock"))?;
     lock.try_lock()
         .context("Zigra Voice já está usando esta pasta.")?;
+    instalar::modelos(&modelos)?;
+    instalar::espeak()?;
+    let nativas = Arc::new(instalar::Nativas::preparar()?);
     let (texto, rx) = mpsc::channel();
     let (estudio, livro) = mpsc::channel();
     let app = Arc::new(Servidor {
         db: Mutex::new(banco::abrir(&dados)?),
         vozes: vozes::Catalogo::abrir(vozes, &modelos)?,
-        motor: motor::Motor::novo(&modelos)?,
+        motor: motor::Motor::novo(&modelos, nativas.clone())?,
         dados,
         modelos,
+        nativas,
         filas: [texto, estudio],
         ao_vivo: Mutex::default(),
         avulsas: Arc::new(Semaphore::new(3)),
@@ -277,10 +295,17 @@ async fn main() -> Result<()> {
             s.motor.descansar()
         }
     });
-    println!(
-        "Zigra Voice: http://localhost:{}",
-        listener.local_addr()?.port()
-    );
-    axum::serve(listener, rotas(app)).await?;
-    Ok(())
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let listener = tokio::net::TcpListener::from_std(listener)?;
+            println!(
+                "Zigra Voice: http://localhost:{}",
+                listener.local_addr()?.port()
+            );
+            axum::serve(listener, rotas(app)).await?;
+            Ok(())
+        })
 }

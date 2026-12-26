@@ -4,10 +4,7 @@ use super::*;
 use anyhow::{Context, ensure};
 use libloading::Library;
 use parking_lot::Mutex;
-use std::{
-    env,
-    ffi::{CStr, CString, c_char, c_int, c_void},
-};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
 type Iniciar = unsafe extern "C" fn(c_int, c_int, *const c_char, c_int) -> c_int;
 type Selecionar = unsafe extern "C" fn(*const c_char) -> c_int;
@@ -22,9 +19,8 @@ struct Espeak {
 
 impl Espeak {
     fn abrir() -> Result<Self> {
-        let lib =
-            env::var_os("PHONEMIZER_ESPEAK_LIBRARY").unwrap_or_else(|| "libespeak-ng.so.1".into());
-        let dados = env::var_os("PHONEMIZER_ESPEAK_DATA_PATH")
+        let (lib, dados) = crate::instalar::espeak()?;
+        let dados = dados
             .map(|s| CString::new(s.as_encoded_bytes()))
             .transpose()?;
         if let Some(dir) = &dados {

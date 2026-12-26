@@ -13,7 +13,7 @@ fn normalizacao() {
 }
 
 #[test]
-#[ignore = "requer os dicionários do eSpeak NG 1.52 de bibliotecas.sh"]
+#[ignore = "baixa o eSpeak NG; use --include-ignored"]
 fn pronuncia() {
     let mut erros = 0;
     for l in include_str!("fonemas.jsonl").lines() {

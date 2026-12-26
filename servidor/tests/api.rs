@@ -1,5 +1,5 @@
 //! Testes de ponta a ponta do executável, com os modelos reais e dados descartáveis.
-//! Rode com `./iniciar.sh testar`, que prepara as bibliotecas nativas.
+//! Rode com `cargo test --workspace -- --include-ignored`.
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::{Value, json};
 use std::{
@@ -35,7 +35,8 @@ fn api() -> Arc<Api> {
     }
     let pasta = tempfile::tempdir().unwrap();
     let mut processo = Command::new(env!("CARGO_BIN_EXE_zigra-voice"))
-        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
+        // O executável não depende da pasta do projeto.
+        .current_dir(pasta.path())
         .env("SUPER_VOZ_DADOS", pasta.path().join("dados"))
         .env("SUPER_VOZ_VOZES", pasta.path().join("vozes"))
         .env("ZIGRA_DISPOSITIVO", "cpu")
@@ -180,7 +181,7 @@ fn perto(a: f64, b: f64, tolerancia: f64) {
 }
 
 #[test]
-#[ignore = "requer os modelos; use ./iniciar.sh testar"]
+#[ignore = "baixa os modelos; use --include-ignored"]
 fn protecao_local() {
     let api = api();
     for h in [
@@ -199,7 +200,7 @@ fn protecao_local() {
 }
 
 #[test]
-#[ignore = "requer os modelos; use ./iniciar.sh testar"]
+#[ignore = "baixa os modelos; use --include-ignored"]
 fn validacao() {
     let api = api();
     for pedido in [
@@ -221,7 +222,7 @@ fn validacao() {
 }
 
 #[test]
-#[ignore = "requer os modelos; use ./iniciar.sh testar"]
+#[ignore = "baixa os modelos; use --include-ignored"]
 fn fala_ao_vivo_download_e_busca() {
     let api = api();
     let (rota, fala, vivo) = api.gerar("Água limpa. [pausa 0,4s] Cem por cento!");
@@ -256,7 +257,7 @@ fn fala_ao_vivo_download_e_busca() {
 }
 
 #[test]
-#[ignore = "requer os modelos; use ./iniciar.sh testar"]
+#[ignore = "baixa os modelos; use --include-ignored"]
 fn cancelamento() {
     let api = api();
     let texto = "Esta é uma narração longa. ".repeat(300);
@@ -270,7 +271,7 @@ fn cancelamento() {
 }
 
 #[test]
-#[ignore = "requer os modelos; use ./iniciar.sh testar"]
+#[ignore = "baixa os modelos; use --include-ignored"]
 fn biblioteca_e_mistura() {
     let api = api();
     let todas = api.objeto("/vozes");
@@ -308,7 +309,7 @@ fn biblioteca_e_mistura() {
 }
 
 #[test]
-#[ignore = "requer os modelos; use ./iniciar.sh testar"]
+#[ignore = "baixa os modelos; use --include-ignored"]
 fn clonagem() {
     let api = api();
     let detalhe = |v: Value| v["detail"].as_str().unwrap().to_owned();
@@ -340,7 +341,7 @@ fn clonagem() {
         assert!(duracao(&api.falar(pedido).0) > 0.3);
         for ext in ["npy", "wav"] {
             let arquivo = api.pasta.path().join(format!("vozes/{nome}.{ext}"));
-            // iniciar.sh define a umask: só o dono lê as vozes.
+            // Só o dono lê as vozes.
             let modo = fs::metadata(arquivo).unwrap().permissions().mode();
             assert_eq!(modo & 0o077, 0);
         }
@@ -361,7 +362,7 @@ fn clonagem() {
 }
 
 #[test]
-#[ignore = "requer os modelos; use ./iniciar.sh testar"]
+#[ignore = "baixa os modelos; use --include-ignored"]
 fn idiomas_e_formatos() {
     let api = api();
     for (idioma, texto) in [
@@ -390,7 +391,7 @@ fn idiomas_e_formatos() {
 }
 
 #[test]
-#[ignore = "requer os modelos; use ./iniciar.sh testar"]
+#[ignore = "baixa os modelos; use --include-ignored"]
 fn projeto_versoes_e_exportacao() {
     let api = api();
     let texto = json!({"texto": "Primeiro.\n\nSegundo."});
@@ -433,4 +434,37 @@ fn projeto_versoes_e_exportacao() {
     api.ler(&format!("/geracoes/{id}/ao-vivo"));
     api.apagar(&rota, 204);
     api.pedir("GET", &rota, &[], None, 404);
+}
+
+#[test]
+#[ignore = "baixa os modelos; use --include-ignored"]
+fn site_embutido() {
+    let api = api();
+    let pagina = |rota: &str, headers: &[(&str, &str)], status| {
+        let mut req = Request::get(format!("http://127.0.0.1:{}{rota}", api.porta));
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        let mut res = api.agente.run(req.body(()).unwrap()).unwrap();
+        assert_eq!(res.status().as_u16(), status, "{rota}");
+        let corpo = res.body_mut().read_to_vec().unwrap();
+        (corpo, res.headers().clone())
+    };
+    for rota in ["/", "/estudio/abc", "/vozes", "/api-local"] {
+        assert!(pagina(rota, &[], 200).0.starts_with(b"<!doctype html>"));
+    }
+    // A ponte precisa saber sozinha onde está o WebAssembly.
+    let ponte = String::from_utf8(pagina("/static/pkg/zigra_web.js", &[], 200).0).unwrap();
+    assert!(ponte.contains("new URL('zigra_web_bg.wasm', import.meta.url)"));
+    let wasm = "/static/pkg/zigra_web_bg.wasm";
+    let (inteiro, h) = pagina(wasm, &[], 200);
+    assert!(inteiro.starts_with(b"\0asm"));
+    assert_eq!(h["content-type"], "application/wasm");
+    let (gzip, g) = pagina(wasm, &[("Accept-Encoding", "gzip, br")], 200);
+    assert!(gzip.starts_with(b"\x1f\x8b") && gzip.len() < inteiro.len());
+    assert_eq!(g["content-encoding"], "gzip");
+    let etag = h["etag"].to_str().unwrap();
+    assert!(pagina(wasm, &[("If-None-Match", etag)], 304).0.is_empty());
+    pagina("/static/../Cargo.toml", &[], 404);
+    pagina("/nada", &[], 404);
 }
