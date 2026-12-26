@@ -1,53 +1,94 @@
-# Super Voz
+# Zigra Voice
 
-Texto para fala, clonagem e mistura de vozes no seu computador, no estilo da ElevenLabs. A voz é a
-[Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) 1.0. Nenhum texto, áudio ou voz sai daqui.
+Estúdio de voz local com [Kokoro 1.0](https://huggingface.co/hexgrad/Kokoro-82M). Escreva um texto, ouça a narração durante a geração e baixe o áudio em MP3 ou WAV. Textos, gravações e vozes são processados neste computador.
 
-## Usar
+## Iniciar
 
-```bash
-./iniciar.sh        # liga o motor e o site; Ctrl+C desliga os dois
-```
-
-Abra http://localhost:3000. Na primeira vez ele baixa os modelos (cerca de 350 MB), se o Super Fone ainda não
-tiver baixado. Precisa de Node 22, pnpm, uv e Python 3.12. Sem placa NVIDIA funciona, porém mais devagar.
-
-| Página | O que faz |
-|---|---|
-| Texto para fala | Gera a fala e já toca enquanto cria. Aceita `[pausa 1s]` no meio do texto. Baixa em MP3 ou WAV. |
-| Estúdio | Textos longos em blocos, cada um com sua voz. No fim, exporta tudo num arquivo só. |
-| Vozes | As 54 vozes da Kokoro e as que você criar, com amostra. |
-| Clonar voz | Cria uma voz a partir de 5 a 30 segundos de áudio. A cópia é parcial: lembra a pessoa, não fica idêntica. |
-| Misturar vozes | Junta de duas a quatro vozes numa nova. |
-| Histórico | Tudo o que você gerou, com busca. |
-| API | O mesmo formato da OpenAI, em `http://localhost:3000/api/v1`. |
-
-As vozes criadas ficam em `~/.local/share/super-fone/vozes/kokoro`, a mesma pasta do Super Fone: o que você cria
-num aparece no outro. Falas, histórico e projetos ficam em `~/.local/share/super-voz`.
-
-## Como é feito
-
-- `app/`, `components/`, `lib/`: o site, em Next.js. `app/api/[...caminho]` repassa os pedidos ao motor.
-- `motor/`: a API em Python (FastAPI) que roda a Kokoro, guarda o histórico (SQLite) e cria as vozes.
-
-O site e o motor só atendem este computador e recusam pedidos vindos de outros sites. Não há contas nem senha: não
-coloque na internet do jeito que está.
-
-| Variável | Padrão | Para quê |
-|---|---|---|
-| `PORT` | 3000 | porta do site |
-| `SUPER_VOZ_PORTA` | 8880 | porta do motor |
-| `SUPER_VOZ_DADOS`, `SUPER_VOZ_VOZES`, `SUPER_VOZ_MODELOS` | pastas acima e `~/.cache/super-fone` | onde guardar cada coisa |
-
-## Mexer no código
+Em Linux x86-64, use Bash, Rust estável com `rustup` e Cargo, ferramentas de compilação C/C++ (`build-essential` em Debian/Ubuntu), `curl`, `gzip`, `unzip` e `xz`. O navegador precisa aceitar WebAssembly. Não é preciso instalar Python nem Node.js.
 
 ```bash
-./iniciar.sh dev                      # recarrega o site sozinho
-pnpm lint
-cd motor && uv run pytest             # não precisa da placa nem dos seus dados
+./iniciar.sh
 ```
 
-## Licenças
+Abra [localhost:3000](http://localhost:3000). Para desligar, pressione **Ctrl+C** no terminal onde iniciou o servidor.
 
-Kokoro e inno-kokoro: Apache 2.0. O codificador de voz do inno-kokoro: CC BY-SA 3.0. Clone só a sua voz ou a de quem
-autorizou.
+Na primeira execução, o script instala o alvo WebAssembly e o `wasm-bindgen-cli` correspondente, compila o site e o servidor e baixa os modelos e as bibliotecas nativas que faltam: ONNX Runtime e eSpeak NG. Com uma placa NVIDIA, baixa também o ONNX Runtime para CUDA 12 e as bibliotecas da NVIDIA que não encontrar no sistema, cerca de 3,3 GB em disco. Para dispensar a placa e esse download, use `ZIGRA_DISPOSITIVO=cpu ./iniciar.sh`. Cada biblioteca é conferida por SHA-256. Os modelos existentes do Super Fone são reaproveitados.
+
+## Produzir uma narração
+
+- **Texto para fala:** digite ou importe `.txt` ou `.md` com até 50.000 caracteres. Use `[pausa 1s]` ou `[pausa 0,5s]` para inserir silêncio. **Ctrl+Enter** gera a fala. O botão ao lado de “Gerando” cancela o trabalho.
+- **Estúdio:** importe até um milhão de caracteres. Escolha a voz inicial e ajuste voz, velocidade e ordem de cada bloco. As edições são salvas automaticamente; **Ctrl+S** salva na hora. Se outra aba modificar o projeto, escolha qual versão manter. A exportação inclui 0,6 s de silêncio entre blocos.
+- **Biblioteca:** ouça as 54 vozes da Kokoro, a mistura padrão Dora + Heart e suas vozes personalizadas. O idioma selecionado controla a leitura; a voz influencia o sotaque.
+- **Misturar vozes:** combine duas a quatro vozes, ajuste os pesos e teste a mistura antes de salvar.
+- **Clonar voz:** grave ou envie uma referência de fala limpa, de preferência de 5 a 30 segundos, com até 60 MB, em WAV, MP3, M4A (AAC-LC ou ALAC), WebM, Ogg (Opus ou Vorbis), FLAC ou AIFF. O inno-kokoro produz uma aproximação. Use apenas sua voz ou uma voz que você tenha autorização para clonar.
+- **Histórico:** pesquise pelo texto ou pelo nome da voz. Clique na forma de onda para ouvir a partir daquele ponto. O menu da fala permite copiar, reutilizar, baixar e excluir.
+
+## API local
+
+Em [API local](http://localhost:3000/api-local), selecione uma voz e copie um exemplo para cURL, Python ou JavaScript. A rota de síntese aceita o formato da API de fala da OpenAI:
+
+```bash
+curl -f http://localhost:3000/api/v1/audio/speech \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"kokoro","input":"Olá, mundo!","voice":"pf_dora","language":"pt-br","speed":1,"response_format":"wav"}' \
+  -o fala.wav
+```
+
+`voice` aceita um identificador ou uma combinação como `pf_dora*0.7 + af_heart*0.3`. A velocidade vai de `0.5` a `2`. Os idiomas são `pt-br`, `en-us`, `en-gb`, `es`, `fr-fr`, `it` e `hi`.
+
+| Rota | Uso |
+| --- | --- |
+| `POST /api/v1/audio/speech` | Síntese avulsa, sem entrada no histórico. MP3 (padrão), WAV ou PCM mono, 16 bits little-endian, 24 kHz. |
+| `GET /api/v1/audio/voices`, `GET /api/v1/models` | Identificadores das vozes e dos modelos. |
+| `GET /api/saude` | Estado de carregamento, uso de GPU e erros do motor. |
+| `/api/geracoes` | Criação e consulta de falas persistidas. `/{id}/ao-vivo` transmite MP3; `/{id}/audio` entrega o arquivo. |
+| `/api/projetos` | Projetos, blocos e versões. `/{id}/gerar` sintetiza os blocos pendentes e `/{id}/audio` exporta o conjunto. |
+| `/api/vozes` | Catálogo, amostras, misturas, clonagem e remoção de vozes personalizadas. |
+
+O servidor escuta em `127.0.0.1` e verifica o endereço e a origem das requisições. Programas locais podem usar a API sem autenticação. Evite expor a porta em rede ou por túnel.
+
+## Configuração e dados
+
+As pastas do Super Voz e as chaves `super-voz:*` no armazenamento do navegador foram mantidas para preservar o histórico, os projetos e as preferências. Abra o mesmo endereço e porta de antes para recuperar o rascunho salvo pelo navegador.
+
+| Variável | Padrão | Uso |
+| --- | --- | --- |
+| `PORT` | `3000` | Porta única para o site e a API. |
+| `SUPER_VOZ_DADOS` | `~/.local/share/super-voz` | Banco SQLite `super-voz.db`, falas e amostras. |
+| `SUPER_VOZ_VOZES` | `~/.local/share/super-fone/vozes/kokoro` | Matrizes de voz, receitas de mistura e gravações de referência. |
+| `SUPER_VOZ_MODELOS` | `~/.cache/super-fone` | Arquivos da Kokoro e do inno-kokoro. |
+| `ZIGRA_DISPOSITIVO` | automático | Use `cpu` para desativar a aceleração CUDA da síntese. |
+| `ZIGRA_LIBS` | `~/.cache/zigra-voice` | ONNX Runtime, eSpeak NG e bibliotecas CUDA. |
+| `ORT_DYLIB_PATH` | automático | Usa outro ONNX Runtime 1.32, já instalado. |
+| `ZIGRA_OCIOSO` | `180` | Segundos sem uso antes de liberar o modelo. O servidor verifica a cada 10 s. |
+
+Para fazer um backup, feche o servidor e copie as pastas de dados e vozes. A pasta de vozes é compartilhada com o Super Fone: excluir uma voz remove também a receita ou a gravação original nessa pasta. As falas já geradas ficam no histórico.
+
+## Arquitetura e memória
+
+- `web/`: interface em Rust compilada para WebAssembly. `web-sys` interage com o DOM, áudio e microfone. `wasm-bindgen` gera a ponte JavaScript carregada por `web/static/inicio.js`. A fonte, os ícones e a identidade visual da Zigra são servidos localmente.
+- `servidor/src/`: servidor Rust com Axum, SQLite, filas separadas para editor e Estúdio, inferência por ONNX Runtime e codificação MP3. O streaming usa buffers limitados. A exportação lê cada bloco em sequência.
+- `servidor/src/texto/`: divide o texto em trechos, escreve números e abreviações por extenso e obtém os fonemas pela biblioteca eSpeak NG.
+- `servidor/src/clonagem/`: lê a gravação, mede timbre, tom e ritmo e monta a voz com o modelo ONNX do inno-kokoro.
+
+O servidor e a interface são escritos em Rust. ONNX Runtime, eSpeak NG, CUDA e o codificador MP3 LAME são bibliotecas nativas em C e C++, carregadas pelo servidor.
+
+A primeira fala carrega a Kokoro em um processo separado do mesmo executável. Em máquinas NVIDIA compatíveis, a síntese tenta usar CUDA; se a inicialização falhar, usa CPU. Após inatividade, o servidor encerra esse processo para liberar a memória e o contexto CUDA. O próximo pedido volta a pagar o custo de carregamento. A clonagem também usa um processo próprio, na CPU, que termina ao concluir o pedido.
+
+## Desenvolvimento e testes
+
+```bash
+./iniciar.sh build    # compila em release, sem iniciar o servidor
+./iniciar.sh dev      # compila e inicia em modo debug
+./iniciar.sh testar   # todos os testes, com os modelos reais, na CPU
+cargo test --workspace --locked   # só os testes que dispensam modelos
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy -p zigra-web --target wasm32-unknown-unknown --locked -- -D warnings
+```
+
+Após editar Rust, rode o script novamente. Para alterações de CSS ou HTML, atualize o navegador. Os testes de ponta a ponta (`servidor/tests/api.rs`) iniciam o servidor em uma porta livre, geram uma referência sintética para a clonagem e descartam os dados ao final. Os arquivos `.jsonl` em `servidor/src/texto/` guardam as leituras e pronúncias esperadas.
+
+## Créditos
+
+Identidade visual: Zigra. DM Sans: [OFL](web/static/OFL.txt). Ícones: [Lucide](web/static/LUCIDE.txt). Kokoro e inno-kokoro: Apache 2.0. Codificador de voz do inno-kokoro: CC BY-SA 3.0. O código da clonagem é uma adaptação em Rust do inno-kokoro 0.4.0 ([Apache 2.0](servidor/src/clonagem/LICENSE)). eSpeak NG: GPL 3.0. ONNX Runtime: MIT. Symphonia: MPL 2.0.

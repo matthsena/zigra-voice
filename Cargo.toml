@@ -1,5 +1,6 @@
 [workspace]
-members = ["web"]
+members = ["servidor", "web"]
+default-members = ["servidor"]
 resolver = "3"
 
 [workspace.dependencies]

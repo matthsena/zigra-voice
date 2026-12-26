@@ -3,6 +3,3 @@
 .DS_Store
 *.pem
 .env*
-__pycache__/
-.pytest_cache/
-motor/.venv/
