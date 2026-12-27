@@ -516,7 +516,7 @@ pub async fn apagar(State(s): State<App>, Query(q): Query<Voz>) -> Api<Code> {
         if !s.vozes.minha(&q.voz) {
             return Err(recusar("Só dá para apagar as vozes que você criou."));
         }
-        for e in ["npy", "json", "wav", "fala", "vox"] {
+        for e in ["npy", "json", "wav", "fala", "vox", "vox2"] {
             let p = s.vozes.arquivo_de(&q.voz, e);
             if p.exists() {
                 fs::remove_file(p)?

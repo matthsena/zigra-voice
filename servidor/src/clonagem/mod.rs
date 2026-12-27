@@ -15,6 +15,7 @@ mod identidade;
 mod limpeza;
 mod minimos;
 mod prosodia;
+pub mod timbre;
 mod tom;
 mod transcricao;
 

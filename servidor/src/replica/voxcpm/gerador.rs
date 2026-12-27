@@ -306,7 +306,13 @@ impl Gerador {
         let fala = clonagem::reamostrar(&fala, 48_000, audio::TAXA);
         let fala: Vec<_> = fala.into_iter().map(|x| x as f32).collect();
         let fala = motor::aparar(&fala).to_vec();
-        Ok(audio::em_i16(&ritmo::ajustar(fala, p.ritmo)))
+        let fala = ritmo::ajustar(fala, p.ritmo);
+        let fala = if voz.forca > 0.001 {
+            clonagem::timbre::equilibrar(&fala, &voz.alvo, voz.forca)?
+        } else {
+            fala
+        };
+        Ok(audio::em_i16(&fala))
     }
 }
 

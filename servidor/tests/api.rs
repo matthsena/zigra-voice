@@ -337,7 +337,7 @@ fn clonagem() {
         }
         std::thread::sleep(Duration::from_secs(1));
     };
-    let extensao = if modelo == "VoxCPM2" { "vox" } else { "fala" };
+    let extensao = if modelo == "VoxCPM2" { "vox2" } else { "fala" };
     let detalhe = |v: Value| v["detail"].as_str().unwrap().to_owned();
     assert!(detalhe(api.clonar("Clone", false, b"x", 400)).contains("autorização"));
     assert!(detalhe(api.clonar("Clone", true, b"x", 400)).contains("ler esse áudio"));

@@ -38,7 +38,7 @@ impl Modelo {
     /// Extensão do arquivo que descreve cada voz.
     pub fn extensao(self) -> &'static str {
         match self {
-            Self::VoxCpm => "vox",
+            Self::VoxCpm => "vox2",
             Self::Chatterbox => "fala",
         }
     }
