@@ -117,8 +117,8 @@ fn sem_ruido(som: &[f64], modelo: &Path) -> Result<Vec<f64>> {
     Ok(saida)
 }
 
-/// Fala limpa, em 48 kHz.
-pub(super) fn preparar(som: &[f64], modelo: &Path) -> Result<Vec<f64>> {
+/// Fala limpa, em 48 kHz. `dir` guarda o modelo de limpeza.
+pub(super) fn preparar(som: &[f64], dir: &Path) -> Result<Vec<f64>> {
     let mut som = entrada::reamostrar(som, TAXA, TAXA_LIMPA);
     volume(&mut som);
     let niveis = niveis(&som);
@@ -127,12 +127,17 @@ pub(super) fn preparar(som: &[f64], modelo: &Path) -> Result<Vec<f64>> {
     // gravação, mais do som original permanece.
     let original = ((distancia - 33.) / 30.).clamp(0., 1.);
     if original < 1. {
-        let limpo = sem_ruido(&som, modelo)?;
+        let limpo = sem_ruido(&som, &dir.join("dpdfnet2_48khz_hr.onnx"))?;
         for (x, l) in som.iter_mut().zip(limpo) {
             *x = original * *x + (1. - original) * l;
         }
     }
     let mut som = encurtar(&som);
+    if som.len() < 3 * TAXA_LIMPA {
+        return Err(recusar(
+            "Encontrei menos de 3 segundos de fala nessa gravação. Grave de novo, mais perto do microfone.",
+        ));
+    }
     volume(&mut som);
     Ok(som)
 }

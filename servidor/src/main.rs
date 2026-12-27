@@ -248,12 +248,18 @@ fn main() -> Result<()> {
     let arg = |i| env::args_os().nth(i).map(PathBuf::from);
     match env::args().nth(1).as_deref() {
         Some("--inferir") => motor::executar(arg(2).context("Modelo ausente")?),
-        Some("--replicar") => replica::executar(&arg(2).context("Modelo ausente")?),
+        Some("--continuar") => replica::voxcpm::executar(&arg(2).context("Modelo ausente")?),
+        Some("--replicar") => replica::chatterbox::executar(&arg(2).context("Modelo ausente")?),
         Some("--clonar") => clonagem::executar(
             &arg(2).context("Gravação ausente")?,
             &arg(3).context("Modelos ausentes")?,
+            env::args()
+                .nth(4)
+                .and_then(|s| replica::Modelo::da_extensao(&s))
+                .context("Modelo ausente")?,
         ),
         Some("--cuda") => instalar::conferir_cuda(),
+        Some("--placa") => instalar::medir_placa(),
         Some(outro) => anyhow::bail!("Opção desconhecida: {outro}"),
         None => servir(),
     }
@@ -278,12 +284,13 @@ fn servir() -> Result<()> {
     instalar::modelos(&modelos)?;
     instalar::espeak()?;
     let nativas = Arc::new(instalar::Nativas::preparar()?);
+    let clonador = vozes::Clonador::novo(nativas.modelo_de_clonagem());
     let (texto, rx) = mpsc::channel();
     let (estudio, livro) = mpsc::channel();
     let app = Arc::new(Servidor {
         db: Mutex::new(banco::abrir(&dados)?),
         vozes: vozes::Catalogo::abrir(vozes, &modelos)?,
-        motor: motor::Motor::novo(&modelos, nativas.clone())?,
+        motor: motor::Motor::novo(&modelos, nativas.clone(), clonador.modelo)?,
         dados,
         modelos,
         nativas,
@@ -291,7 +298,7 @@ fn servir() -> Result<()> {
         ao_vivo: Mutex::default(),
         avulsas: Arc::new(Semaphore::new(3)),
         clonagem: Semaphore::new(1),
-        clonador: Default::default(),
+        clonador,
     });
     for fila in [rx, livro] {
         let s = app.clone();

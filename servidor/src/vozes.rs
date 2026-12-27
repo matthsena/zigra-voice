@@ -342,6 +342,7 @@ fn analisar(s: &App, audio: &std::path::Path) -> Result<()> {
         .processo("--clonar")
         .arg(audio)
         .arg(&s.modelos)
+        .arg(s.clonador.modelo.extensao())
         .output()?;
     if !saida.status.success() {
         eprintln!("{}", String::from_utf8_lossy(&saida.stderr));
@@ -362,23 +363,24 @@ pub fn preparar(s: &App, p: &banco::Pedido) -> Result<motor::Voz> {
         return Ok(motor::Voz::Kokoro(s.vozes.obter(&p.voz)?));
     }
     s.clonador.conferir()?;
-    let identidade = s.vozes.arquivo_de(nome, "fala");
+    let extensao = s.clonador.modelo.extensao();
+    let identidade = s.vozes.arquivo_de(nome, extensao);
     if !identidade.is_file() {
-        // Vozes criadas antes deste modelo: aproveita a gravação guardada.
+        // Vozes criadas com outro modelo: aproveita a gravação guardada.
         let _trava = s.vozes.escrita.lock();
         if !identidade.is_file() {
             let tmp = tempfile::tempdir_in(&s.vozes.pasta)?;
             let audio = tmp.path().join("entrada");
             fs::copy(&gravacao, &audio)?;
             analisar(s, &audio)?;
-            fs::rename(tmp.path().join("voz.fala"), &identidade)?;
+            fs::rename(tmp.path().join("voz").with_extension(extensao), &identidade)?;
         }
     }
     Ok(motor::Voz::Clonada(identidade))
 }
-/// Situação do modelo de clonagem, baixado em segundo plano.
-#[derive(Default)]
+/// O modelo de clonagem deste computador, baixado em segundo plano.
 pub struct Clonador {
+    pub modelo: replica::Modelo,
     estado: Mutex<Preparo>,
 }
 #[derive(Clone, Default)]
@@ -390,9 +392,15 @@ enum Preparo {
     Falhou(String),
 }
 impl Clonador {
+    pub fn novo(modelo: replica::Modelo) -> Self {
+        Self {
+            modelo,
+            estado: Mutex::default(),
+        }
+    }
     pub fn instalar(&self, modelos: &std::path::Path) {
         let avisar = |porcento| *self.estado.lock() = Preparo::Baixando(porcento);
-        let fim = match instalar::clonagem(modelos, &avisar) {
+        let fim = match instalar::clonagem(self.modelo, modelos, &avisar) {
             Ok(()) => Preparo::Pronto,
             Err(e) => {
                 eprintln!("Modelo de clonagem: {e:#}");
@@ -408,7 +416,9 @@ impl Clonador {
             Preparo::Pronto => (true, 100, String::new()),
             Preparo::Falhou(e) => (false, 0, e.clone()),
         };
-        json!({"pronta":pronta,"progresso":progresso,"erro":erro})
+        let gigas = instalar::tamanho(self.modelo) as f64 / 1e9;
+        let modelo = self.modelo.nome();
+        json!({"modelo":modelo,"pronta":pronta,"progresso":progresso,"gigas":gigas,"erro":erro})
     }
     fn conferir(&self) -> Result<()> {
         match &*self.estado.lock() {
@@ -482,7 +492,10 @@ pub async fn clonar(State(s): State<App>, mut form: Multipart) -> Api<(Code, Jso
         analisar(&app, &audio)?;
         Ok((
             Code::CREATED,
-            Json(app.vozes.guardar(&nome, tmp.path(), &["wav", "fala"])?),
+            Json(
+                app.vozes
+                    .guardar(&nome, tmp.path(), &["wav", app.clonador.modelo.extensao()])?,
+            ),
         ))
     })
     .await
@@ -503,7 +516,7 @@ pub async fn apagar(State(s): State<App>, Query(q): Query<Voz>) -> Api<Code> {
         if !s.vozes.minha(&q.voz) {
             return Err(recusar("Só dá para apagar as vozes que você criou."));
         }
-        for e in ["npy", "json", "wav", "fala"] {
+        for e in ["npy", "json", "wav", "fala", "vox"] {
             let p = s.vozes.arquivo_de(&q.voz, e);
             if p.exists() {
                 fs::remove_file(p)?

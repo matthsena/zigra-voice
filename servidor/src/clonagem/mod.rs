@@ -8,6 +8,7 @@ use rustfft::{Fft, FftPlanner, num_complex::Complex};
 use safetensors::{Dtype, SafeTensors};
 use std::{f64::consts::PI, io::Write, path::Path};
 
+mod continuacao;
 mod entrada;
 mod espectro;
 mod identidade;
@@ -15,6 +16,9 @@ mod limpeza;
 mod minimos;
 mod prosodia;
 mod tom;
+mod transcricao;
+
+pub use entrada::reamostrar;
 
 /// Taxa da gravação de referência guardada com a voz.
 const TAXA: usize = 44_100;
@@ -37,7 +41,7 @@ fn maximo(v: &[f64]) -> f64 {
     v.iter().copied().fold(0., f64::max)
 }
 /// Primeiro índice do maior valor.
-fn argmax(v: &[f64]) -> usize {
+fn argmax<T: PartialOrd>(v: &[T]) -> usize {
     let mut i = 0;
     for (j, x) in v.iter().enumerate() {
         if *x > v[i] {
@@ -223,14 +227,20 @@ fn criar(som: &[f64], modelo: &Path) -> Result<Vec<f32>> {
     Ok(voz)
 }
 
-/// Ponto de entrada de `--clonar`. Escreve voz.wav, voz.npy e voz.fala ao lado
-/// do envio. Uma recusa sai em texto na saída padrão; falhas internas, no terminal.
-pub fn executar(audio: &Path, modelos: &Path) -> Result<()> {
+/// Ponto de entrada de `--clonar`. Escreve voz.wav, voz.npy e a identidade para
+/// o modelo de voz ao lado do envio. Uma recusa sai em texto na saída padrão; falhas internas, no terminal.
+pub fn executar(audio: &Path, modelos: &Path, modelo: replica::Modelo) -> Result<()> {
     let feito = (|| -> Result<()> {
         // As recusas da leitura já são mensagens para a pessoa.
         let som = entrada::referencia(audio).map_err(|e| recusar(e.to_string()))?;
-        identidade::criar(&som, &modelos.join(replica::PASTA))?
-            .gravar(&audio.with_file_name("voz.fala"))?;
+        let dir = modelos.join(modelo.pasta());
+        let identidade = audio
+            .with_file_name("voz")
+            .with_extension(modelo.extensao());
+        match modelo {
+            replica::Modelo::VoxCpm => continuacao::criar(&som, &dir)?.gravar(&identidade)?,
+            replica::Modelo::Chatterbox => identidade::criar(&som, &dir)?.gravar(&identidade)?,
+        }
         let voz = criar(&som, &modelos.join("inno-kokoro/model.safetensors"))?;
         vozes::gravar(&voz, fs::File::create(audio.with_file_name("voz.npy"))?)?;
         let pcm: Vec<_> = som.iter().map(|x| *x as f32).collect();

@@ -2,7 +2,7 @@
 //! Adaptação em Rust do codificador de voz e do perceiver da Resemble AI (MIT).
 use super::*;
 use half::f16;
-use replica::{CONDICAO, Identidade, LARGURA, conversao};
+use replica::chatterbox::{CONDICAO, Identidade, LARGURA, conversao};
 
 type Pesos = HashMap<String, Vec<f32>>;
 
@@ -55,29 +55,7 @@ fn normalizar(v: &mut [f32]) {
 /// Espectro mel da escala Slaney, em 16 kHz: 40 faixas a cada 10 ms.
 fn mel(som: &[f64]) -> Vec<f32> {
     const N: usize = 400;
-    let quebra = 1000. / (200. / 3.);
-    let passo = 6.4f64.ln() / 27.;
-    let hz = |m: f64| {
-        if m < quebra {
-            m * 200. / 3.
-        } else {
-            1000. * ((m - quebra) * passo).exp()
-        }
-    };
-    let maximo = quebra + 8f64.ln() / passo;
-    let bordas: Vec<_> = (0..42).map(|i| hz(maximo * i as f64 / 41.)).collect();
-    let filtros: Vec<Vec<_>> = bordas
-        .windows(3)
-        .map(|b| {
-            (0..=N / 2)
-                .filter_map(|k| {
-                    let f = k as f64 * 40.;
-                    let peso = ((f - b[0]) / (b[1] - b[0])).min((b[2] - f) / (b[2] - b[1]));
-                    (peso > 0.).then_some((k, peso * 2. / (b[2] - b[0])))
-                })
-                .collect()
-        })
-        .collect();
+    let filtros = espectro::slaney(40, N, 8000.);
     let janela = hann(N, N);
     let fft = fourier(N)[0].clone();
     let mut buf = vec![Complex::default(); N];
@@ -228,12 +206,7 @@ fn perceber(fala: &[f32], p: &Pesos) -> Vec<f32> {
 
 /// `som` é a gravação em 44,1 kHz, como guardada com a voz.
 pub(super) fn criar(som: &[f64], dir: &Path) -> Result<Identidade> {
-    let limpo = limpeza::preparar(som, &dir.join("dpdfnet2_48khz_hr.onnx"))?;
-    if limpo.len() < 3 * limpeza::TAXA_LIMPA {
-        return Err(recusar(
-            "Encontrei menos de 3 segundos de fala nessa gravação. Grave de novo, mais perto do microfone.",
-        ));
-    }
+    let limpo = limpeza::preparar(som, dir)?;
     let em = |taxa| entrada::reamostrar(&limpo, limpeza::TAXA_LIMPA, taxa);
     let quem = reconhecer(&em(16_000), &pesos(&dir.join("ve.safetensors"))?);
     let referencia: Vec<_> = em(audio::TAXA)

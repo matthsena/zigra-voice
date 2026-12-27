@@ -6,7 +6,6 @@ use ort::{
     session::Session,
     value::{DynTensor, Tensor, ValueType},
 };
-use std::hash::{BuildHasher, Hasher, RandomState};
 
 /// Abre e fecha a sequência de texto e a de fala.
 const TEXTO: [i64; 2] = [255, 0];
@@ -37,21 +36,6 @@ impl Tabela {
         self.0[i * LARGURA..][..LARGURA]
             .iter()
             .map(|b| f16::from_le_bytes(*b).to_f32())
-    }
-}
-
-/// Números aleatórios (SplitMix64). Gerar de novo dá outra leitura do texto.
-struct Sorteio(u64);
-impl Sorteio {
-    fn novo() -> Self {
-        Self(RandomState::new().build_hasher().finish())
-    }
-    fn proximo(&mut self) -> f64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
     }
 }
 

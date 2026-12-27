@@ -1,23 +1,60 @@
-//! Fala em português do Brasil com o timbre de uma gravação, pelo Chatterbox
-//! Multilingual pt-BR da Resemble AI (MIT). Roda em um processo próprio.
+//! Fala em português com o timbre de uma gravação. Com uma placa de vídeo
+//! capaz, pelo VoxCPM2; nas outras máquinas, pelo Chatterbox. Cada modelo roda
+//! em um processo próprio.
 use super::*;
 use anyhow::ensure;
 use safetensors::{Dtype, SafeTensors, tensor::TensorView};
-use std::path::Path;
+use std::{
+    f64::consts::TAU,
+    hash::{BuildHasher, Hasher, RandomState},
+    path::Path,
+};
 
-pub mod conversao;
-mod gerador;
-mod leitura;
+mod bpe;
+pub mod chatterbox;
 mod ritmo;
+pub mod voxcpm;
 
-pub use gerador::executar;
-
-/// Subpasta dos arquivos deste modelo na pasta de modelos.
-pub const PASTA: &str = "chatterbox-pt-br";
-/// Tamanho dos vetores internos do modelo de linguagem.
-pub const LARGURA: usize = 1024;
-/// Vetores que descrevem a voz: um do locutor, 32 da fala e um da expressão.
-pub const CONDICAO: usize = 34;
+/// O modelo que dá voz às gravações.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Modelo {
+    VoxCpm,
+    Chatterbox,
+}
+impl Modelo {
+    pub fn nome(self) -> &'static str {
+        match self {
+            Self::VoxCpm => "VoxCPM2",
+            Self::Chatterbox => "Chatterbox",
+        }
+    }
+    /// Subpasta dos arquivos na pasta de modelos.
+    pub fn pasta(self) -> &'static str {
+        match self {
+            Self::VoxCpm => "voxcpm2",
+            Self::Chatterbox => "chatterbox-pt-br",
+        }
+    }
+    /// Extensão do arquivo que descreve cada voz.
+    pub fn extensao(self) -> &'static str {
+        match self {
+            Self::VoxCpm => "vox",
+            Self::Chatterbox => "fala",
+        }
+    }
+    pub fn da_extensao(extensao: &str) -> Option<Self> {
+        [Self::VoxCpm, Self::Chatterbox]
+            .into_iter()
+            .find(|m| m.extensao() == extensao)
+    }
+    /// Opção do executável que abre o processo de síntese.
+    pub fn modo(self) -> &'static str {
+        match self {
+            Self::VoxCpm => "--continuar",
+            Self::Chatterbox => "--replicar",
+        }
+    }
+}
 
 /// Um pedido ao processo de síntese.
 #[derive(Deserialize, Serialize)]
@@ -27,57 +64,51 @@ pub struct Pedido {
     pub ritmo: f32,
 }
 
-/// Tudo o que o modelo precisa saber sobre uma voz.
-pub struct Identidade {
-    pub condicao: Vec<f32>,
-    pub tokens: Vec<i64>,
-    pub mel: Vec<f32>,
-    pub timbre: Vec<f32>,
+/// Uma tabela do arquivo da voz: nome, tipo, largura e conteúdo.
+type Tabela<'a> = (&'a str, Dtype, usize, Vec<u8>);
+
+fn em_bytes(v: &[f32]) -> Vec<u8> {
+    v.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
-impl Identidade {
-    pub fn gravar(&self, arquivo: &Path) -> Result<()> {
-        let em_bytes = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>();
-        let tokens: Vec<_> = self.tokens.iter().flat_map(|x| x.to_le_bytes()).collect();
-        let partes = [
-            ("condicao", Dtype::F32, LARGURA, em_bytes(&self.condicao)),
-            ("tokens", Dtype::I64, 1, tokens),
-            ("mel", Dtype::F32, 80, em_bytes(&self.mel)),
-            ("timbre", Dtype::F32, 192, em_bytes(&self.timbre)),
-        ];
-        let tensores = partes
-            .iter()
-            .map(|(nome, tipo, largura, bytes)| {
-                let linhas = bytes.len() / (largura * tipo.bitsize() / 8);
-                Ok((
-                    *nome,
-                    TensorView::new(*tipo, vec![linhas, *largura], bytes)?,
-                ))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        Ok(safetensors::serialize_to_file(tensores, None, arquivo)?)
+fn inteiros(bytes: &[u8]) -> Vec<i64> {
+    let octetos = bytes.as_chunks::<8>().0;
+    octetos.iter().map(|b| i64::from_le_bytes(*b)).collect()
+}
+fn guardar(tabelas: &[Tabela], arquivo: &Path) -> Result<()> {
+    let tensores = tabelas
+        .iter()
+        .map(|(nome, tipo, largura, bytes)| {
+            let linhas = bytes.len() / (largura * tipo.bitsize() / 8);
+            Ok((
+                *nome,
+                TensorView::new(*tipo, vec![linhas, *largura], bytes)?,
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(safetensors::serialize_to_file(tensores, None, arquivo)?)
+}
+fn decimais(tabelas: &SafeTensors, nome: &str) -> Result<Vec<f32>> {
+    let t = tabelas.tensor(nome)?;
+    ensure!(t.dtype() == Dtype::F32);
+    Ok(vozes::decimais(t.data()))
+}
+
+/// Números aleatórios (SplitMix64). Gerar de novo dá outra leitura do texto.
+struct Sorteio(u64);
+impl Sorteio {
+    fn novo() -> Self {
+        Self(RandomState::new().build_hasher().finish())
     }
-    fn abrir(arquivo: &Path) -> Result<Self> {
-        let bytes = fs::read(arquivo)?;
-        let partes = SafeTensors::deserialize(&bytes)?;
-        let f32s = |nome: &str| -> Result<Vec<f32>> {
-            let t = partes.tensor(nome)?;
-            ensure!(t.dtype() == Dtype::F32);
-            Ok(vozes::decimais(t.data()))
-        };
-        let tokens = partes.tensor("tokens")?.data().as_chunks::<8>().0.iter();
-        let i = Self {
-            condicao: f32s("condicao")?,
-            tokens: tokens.map(|b| i64::from_le_bytes(*b)).collect(),
-            mel: f32s("mel")?,
-            timbre: f32s("timbre")?,
-        };
-        ensure!(
-            i.condicao.len() == CONDICAO * LARGURA
-                && i.timbre.len() == 192
-                && i.mel.len() == i.tokens.len() * 160
-                && i.tokens.iter().all(|t| (0..gerador::INICIO).contains(t)),
-            "O arquivo da voz está estragado."
-        );
-        Ok(i)
+    fn proximo(&mut self) -> f64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+    }
+    /// Distribuição normal, por Box e Muller.
+    fn normal(&mut self) -> f32 {
+        let raio = (-2. * (1. - self.proximo()).ln()).sqrt();
+        (raio * (TAU * self.proximo()).cos()) as f32
     }
 }

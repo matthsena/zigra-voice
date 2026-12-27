@@ -14,7 +14,8 @@ const KOKORO: &str =
     "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0";
 const INNO: &str = "https://huggingface.co/remsky/kokoro-inno-clone-tuner/resolve/1c8bc7bf43125cfb2dbe61ba70dd105f21f73192";
 /// Origem, arquivo na pasta de modelos e SHA-256.
-const MODELOS: [(&str, &str, &str); 4] = [
+type Arquivo = (&'static str, &'static str, &'static str);
+const MODELOS: [Arquivo; 4] = [
     (
         KOKORO,
         "kokoro-v1.0.fp16-gpu.onnx",
@@ -36,13 +37,19 @@ const MODELOS: [(&str, &str, &str); 4] = [
         "71cb8e93544f697043197f27fa7f13f0f9f9161076b092aaff6d0894fec2b0e8",
     ),
 ];
-const CHATTERBOX: &str = "https://huggingface.co/Masterx/chatterbox-multilingual-v3-ONNX/resolve/19b94afe41de738624b2f3afc75b4cd56221fbeb/onnx";
+/// Redução de ruído, comum aos dois modelos de voz.
+const LIMPEZA: Arquivo = (
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models",
+    "dpdfnet2_48khz_hr.onnx",
+    "0b399f8a58dc4d70d8cd97541f5c39869406145193b957d00a03b66070944928",
+);
+const CHATTERBOX_ONNX: &str = "https://huggingface.co/Masterx/chatterbox-multilingual-v3-ONNX/resolve/19b94afe41de738624b2f3afc75b4cd56221fbeb/onnx";
 const PT_BR: &str = "https://huggingface.co/ResembleAI/Chatterbox-Multilingual-pt-br/resolve/b3952f18bc2eaa72b9bd7c17d2c4653bcad4770d";
-/// Modelo das vozes clonadas. O primeiro arquivo sai do disco depois da conversão.
-const CLONAGEM: [(&str, &str, &str); 10] = [
+/// O primeiro arquivo sai do disco depois da conversão.
+const CHATTERBOX: [Arquivo; 10] = [
     (
         PT_BR,
-        replica::conversao::ORIGINAL,
+        replica::chatterbox::conversao::ORIGINAL,
         "074aaf65255eb9cb960288f7cc72e09d3b5008f6e0b14868c0d4e5b0bd7cbb6c",
     ),
     (
@@ -52,31 +59,31 @@ const CLONAGEM: [(&str, &str, &str); 10] = [
     ),
     (
         "https://huggingface.co/onnx-community/chatterbox-multilingual-ONNX/resolve/452d3f434aa592098f1eedac9099f33642ab2da5/onnx",
-        replica::conversao::LINGUAGEM_GPU,
+        replica::chatterbox::conversao::LINGUAGEM_GPU,
         "0c36a5bbbc2a4ed8c345033896612cd320fd0971a0f5e6447ab4cdd2d7f22e36",
     ),
     (
-        CHATTERBOX,
-        replica::conversao::LINGUAGEM_CPU,
+        CHATTERBOX_ONNX,
+        replica::chatterbox::conversao::LINGUAGEM_CPU,
         "91846c24706116f87b39aac5b13aa1a67243b6f973bc433327d143b8eff9fde6",
     ),
     (
-        CHATTERBOX,
+        CHATTERBOX_ONNX,
         "conditional_decoder.onnx",
         "f494d8fed14f269e969a58ccbd627cdfb5eb889d0816c7fde09621fdcb160128",
     ),
     (
-        CHATTERBOX,
+        CHATTERBOX_ONNX,
         "conditional_decoder.onnx_data",
         "f41f149c1a30c273133739e873294e28dbc3c4ae6376b0a501e9cd21de286835",
     ),
     (
-        CHATTERBOX,
+        CHATTERBOX_ONNX,
         "speech_encoder.onnx",
         "012a9583c0a9560afa11307b585f1e799fca0e1701bdae53fa34766da78f8eae",
     ),
     (
-        CHATTERBOX,
+        CHATTERBOX_ONNX,
         "speech_encoder.onnx_data",
         "f1f663a1a03aa885f8f0fcaa730dd8dfbce8caad514093b13c9682a4a2842990",
     ),
@@ -85,14 +92,91 @@ const CLONAGEM: [(&str, &str, &str); 10] = [
         "ve.safetensors",
         "f0921cab452fa278bc25cd23ffd59d36f816d7dc5181dd1bef9751a7fb61f63c",
     ),
-    (
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models",
-        "dpdfnet2_48khz_hr.onnx",
-        "0b399f8a58dc4d70d8cd97541f5c39869406145193b957d00a03b66070944928",
-    ),
+    LIMPEZA,
 ];
-/// Soma aproximada dos arquivos acima, em bytes.
-const TOTAL_CLONAGEM: u64 = 3_294_000_000;
+const VOXCPM_16: &str = "https://huggingface.co/moonbox-dev/VoxCPM2-ONNX/resolve/05be78c9066ebc81c7fbf411666e7966b020168c/fp16";
+const VOXCPM_8: &str = "https://huggingface.co/moonbox-dev/VoxCPM2-ONNX/resolve/05be78c9066ebc81c7fbf411666e7966b020168c/int8";
+const VOXCPM_4: &str = "https://huggingface.co/moonbox-dev/VoxCPM2-ONNX/resolve/05be78c9066ebc81c7fbf411666e7966b020168c/int4";
+const PARAKEET: &str = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/1b9656b62082e659d631466eedad15e7fa75b2e0";
+/// Os modelos de linguagem vão em 4 bits; os outros, em 16.
+const VOXCPM: [Arquivo; 16] = [
+    (
+        VOXCPM_16,
+        "heads.onnx",
+        "19d9f4f6d2500ad2e86f68a46cfc7be910b44e47daddcad912dc8bd9285c988c",
+    ),
+    (
+        VOXCPM_16,
+        "fsq.onnx",
+        "78076e9518465e06d0349620288b59b0935e95f5582286d60fe67669e9dd43c7",
+    ),
+    (
+        VOXCPM_16,
+        "fusion.onnx",
+        "39916677f91bb0896218a610fda4695d4dd45c056c25a2a72b859d9575adaa98",
+    ),
+    (
+        VOXCPM_16,
+        "estimator.onnx",
+        "057b45e894b4a40ea7fc87f66bddc6168c9f608cfa4afb27baf33a4d59980cf0",
+    ),
+    (
+        VOXCPM_16,
+        "feat_encoder.onnx",
+        "38182a733bf89dcaf736874091b22d34f2b6aa97130a62f966d00ae3412c66a7",
+    ),
+    (
+        VOXCPM_16,
+        "vae_encoder.onnx",
+        "f912268155d77193d6d00e0308753eb95fa63f14b5b7e4a2b06b47446b00d255",
+    ),
+    (
+        VOXCPM_16,
+        "vae_decoder.onnx",
+        "e3205805aa8df85e623088a5bd0c18c4763fe871f8bf226e3c7fb55a27861db8",
+    ),
+    (
+        VOXCPM_4,
+        "residual_lm.onnx",
+        "771cdf95aaf8dea8a1bdeba03143562b1c76f20b70d7463c60e86b23a2acfb8a",
+    ),
+    (
+        VOXCPM_4,
+        "base_lm.onnx",
+        "40c52af0269de879585d8b1a5a038f8c95aa798e6ee14fddca40a33287211137",
+    ),
+    (
+        VOXCPM_8,
+        "text_embed.onnx",
+        "06477af2a9f1a4145a76bacd9166351007498774aca795bde196dbaa97de7158",
+    ),
+    (
+        VOXCPM_8,
+        "tokenizer.json",
+        "f8984687e4a92a3503d521396d454b7d68e9fdaab2a0288eb3536c7c1aa4bc20",
+    ),
+    (
+        PARAKEET,
+        "encoder.int8.onnx",
+        "75746d7d8c3c386eb12e4a853f97bc821c577f2635aba078777ed3466c5dfd2f",
+    ),
+    (
+        PARAKEET,
+        "decoder.int8.onnx",
+        "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5",
+    ),
+    (
+        PARAKEET,
+        "joiner.int8.onnx",
+        "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98",
+    ),
+    (
+        PARAKEET,
+        "tokens.txt",
+        "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
+    ),
+    LIMPEZA,
+];
 const ESPEAK: (&str, &str) = (
     "https://files.pythonhosted.org/packages/de/1e/25ec5ab07528c0fbb215a61800a38eca05c8a99445515a02d7fa5debcb32/espeakng_loader-0.2.4-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
     "08721baf27d13d461f6be6eed9a65277e70d68234ff484fd8b9897b222cdcb6d",
@@ -255,7 +339,7 @@ fn tentar(url: &str, sha: &str, destino: &Path, avisar: &dyn Fn(u64)) -> Result<
 }
 
 /// Baixa os arquivos que faltam e avisa quantos bytes já estão na pasta.
-fn completar(dir: &Path, lista: &[(&str, &str, &str)], avisar: &dyn Fn(u64)) -> Result<()> {
+fn completar(dir: &Path, lista: &[Arquivo], avisar: &dyn Fn(u64)) -> Result<()> {
     let tamanho = |nome| fs::metadata(dir.join(nome)).map_or(0, |m| m.len());
     if lista.iter().all(|m| tamanho(m.1) > 0) {
         return Ok(());
@@ -280,18 +364,29 @@ fn completar(dir: &Path, lista: &[(&str, &str, &str)], avisar: &dyn Fn(u64)) -> 
 pub fn modelos(dir: &Path) -> Result<()> {
     completar(dir, &MODELOS, &|_| ())
 }
-/// Modelo das vozes clonadas. `avisar` recebe a porcentagem baixada.
-pub fn clonagem(modelos: &Path, avisar: &dyn Fn(u64)) -> Result<()> {
-    let dir = modelos.join(replica::PASTA);
-    let pronto = || dir.join(replica::conversao::TABELAS).is_file();
+/// Soma aproximada dos arquivos de um modelo de voz, em bytes.
+pub fn tamanho(modelo: replica::Modelo) -> u64 {
+    match modelo {
+        replica::Modelo::VoxCpm => 2_907_000_000,
+        replica::Modelo::Chatterbox => 3_294_000_000,
+    }
+}
+/// Baixa o modelo das vozes clonadas. `avisar` recebe a porcentagem.
+pub fn clonagem(modelo: replica::Modelo, modelos: &Path, avisar: &dyn Fn(u64)) -> Result<()> {
+    use replica::chatterbox::conversao;
+    let dir = modelos.join(modelo.pasta());
+    let avisar = |bytes: u64| avisar((bytes * 100 / tamanho(modelo)).min(99));
+    if modelo == replica::Modelo::VoxCpm {
+        return completar(&dir, &VOXCPM, &avisar);
+    }
+    let pronto = || dir.join(conversao::TABELAS).is_file();
     // O primeiro arquivo da lista só é necessário antes da conversão.
-    let lista = &CLONAGEM[usize::from(pronto())..];
-    completar(&dir, lista, &|b| avisar((b * 100 / TOTAL_CLONAGEM).min(99)))?;
+    completar(&dir, &CHATTERBOX[usize::from(pronto())..], &avisar)?;
     if !pronto() {
         let _trava = travar(&dir)?;
         if !pronto() {
             eprintln!("Preparando o modelo de clonagem");
-            replica::conversao::converter(&dir)?;
+            conversao::converter(&dir)?;
         }
     }
     Ok(())
@@ -458,6 +553,27 @@ impl Nativas {
         }
         Ok(nativas)
     }
+    /// O modelo de voz que cabe neste computador.
+    pub fn modelo_de_clonagem(&self) -> replica::Modelo {
+        let modelos = [replica::Modelo::VoxCpm, replica::Modelo::Chatterbox];
+        let pedido = env::var("ZIGRA_CLONAGEM").unwrap_or_default();
+        if let Some(m) = modelos
+            .into_iter()
+            .find(|m| m.nome().eq_ignore_ascii_case(&pedido))
+        {
+            return m;
+        }
+        // O VoxCPM2 usa cerca de 4 GB da placa e é lento demais sem ela.
+        let placa = || {
+            let saida = self.processo("--placa").output().ok()?;
+            String::from_utf8(saida.stdout)
+                .ok()?
+                .trim()
+                .parse::<u64>()
+                .ok()
+        };
+        modelos[usize::from(!self.gpu || placa().unwrap_or(0) < 5_500_000_000)]
+    }
     /// Este mesmo programa, em outro modo e com acesso às bibliotecas.
     pub fn processo(&self, modo: &str) -> Command {
         // Funciona mesmo se o executável for recompilado com o servidor no ar.
@@ -483,5 +599,23 @@ pub fn conferir_cuda() -> Result<()> {
         // SAFETY: bibliotecas da NVIDIA instaladas no sistema, sem uso dos símbolos.
         unsafe { libloading::Library::new(biblioteca) }?;
     }
+    Ok(())
+}
+/// Mostra a memória total da primeira placa NVIDIA, em bytes.
+pub fn medir_placa() -> Result<()> {
+    type Funcao<A> = unsafe extern "C" fn(A) -> i32;
+    let mut bytes = 0usize;
+    // SAFETY: assinaturas da API estável do driver CUDA; os ponteiros são válidos.
+    unsafe {
+        let cuda = libloading::Library::new("libcuda.so.1")?;
+        let iniciar = cuda.get::<Funcao<u32>>(b"cuInit")?;
+        let medir =
+            cuda.get::<unsafe extern "C" fn(*mut usize, i32) -> i32>(b"cuDeviceTotalMem_v2")?;
+        ensure!(
+            iniciar(0) == 0 && medir(&mut bytes, 0) == 0,
+            "Placa inacessível"
+        );
+    }
+    println!("{bytes}");
     Ok(())
 }

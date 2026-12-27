@@ -206,18 +206,26 @@ pub struct Motor {
     espera: Duration,
 }
 impl Motor {
-    pub fn novo(modelos: &std::path::Path, nativas: Arc<instalar::Nativas>) -> Result<Self> {
+    pub fn novo(
+        modelos: &std::path::Path,
+        nativas: Arc<instalar::Nativas>,
+        clonagem: replica::Modelo,
+    ) -> Result<Self> {
         #[derive(Deserialize)]
         struct Config {
             vocab: HashMap<char, i64>,
         }
         Ok(Self {
             kokoro: Modelo::novo(
-                "a Kokoro",
+                "Kokoro 1.0",
                 "--inferir",
                 modelos.join("kokoro-v1.0.fp16-gpu.onnx"),
             ),
-            clonadas: Modelo::novo("o Chatterbox", "--replicar", modelos.join(replica::PASTA)),
+            clonadas: Modelo::novo(
+                clonagem.nome(),
+                clonagem.modo(),
+                modelos.join(clonagem.pasta()),
+            ),
             nativas,
             vocab: serde_json::from_str::<Config>(include_str!("kokoro.json"))?.vocab,
             espera: Duration::from_secs(
@@ -233,9 +241,9 @@ impl Motor {
         let clonadas = self.clonadas.estado.lock().clone();
         let abrindo = clonadas["pronta"] == false && clonadas["erro"] == "";
         let (mut estado, modelo) = if clonadas["carregada"] == true || abrindo {
-            (clonadas.clone(), "Chatterbox")
+            (clonadas.clone(), self.clonadas.nome)
         } else {
-            (self.kokoro.estado.lock().clone(), "Kokoro 1.0")
+            (self.kokoro.estado.lock().clone(), self.kokoro.nome)
         };
         estado["modelo"] = json!(modelo);
         if estado["erro"] == "" {

@@ -8,15 +8,7 @@ const IDIOMA: &str = "[pt]";
 const ESPACO: &str = "[SPACE]";
 const DESCONHECIDO: &str = "[UNK]";
 
-#[derive(Deserialize)]
-struct Modelo {
-    vocab: HashMap<String, i64>,
-    merges: Vec<String>,
-}
-pub struct Leitor {
-    ids: HashMap<String, i64>,
-    fusoes: HashMap<String, usize>,
-}
+pub struct Leitor(bpe::Bpe);
 /// Pontuação e caixa como nas falas usadas para treinar o modelo.
 fn pontuar(t: &str) -> String {
     let mut letras = t.trim().chars();
@@ -50,49 +42,25 @@ fn pontuar(t: &str) -> String {
 }
 impl Leitor {
     pub fn abrir(caminho: &Path) -> Result<Self> {
-        #[derive(Deserialize)]
-        struct Arquivo {
-            model: Modelo,
-        }
-        let Arquivo { model } = serde_json::from_slice(&fs::read(caminho)?)?;
+        let bpe = bpe::Bpe::abrir(caminho)?;
         for simbolo in [IDIOMA, ESPACO, DESCONHECIDO] {
-            ensure!(model.vocab.contains_key(simbolo), "Falta {simbolo}");
+            ensure!(bpe.ids.contains_key(simbolo), "Falta {simbolo}");
         }
-        Ok(Self {
-            ids: model.vocab,
-            fusoes: model.merges.into_iter().zip(0..).collect(),
-        })
-    }
-    fn palavra(&self, palavra: &str, ids: &mut Vec<i64>) {
-        let mut partes: Vec<String> = palavra.chars().map(String::from).collect();
-        // Junta sempre o par que o treino juntou primeiro.
-        while let Some((_, i)) = partes
-            .windows(2)
-            .enumerate()
-            .filter_map(|(i, p)| Some((*self.fusoes.get(&p.join(" "))?, i)))
-            .min()
-        {
-            let segunda = partes.remove(i + 1);
-            partes[i].push_str(&segunda);
-        }
-        let desconhecido = self.ids[DESCONHECIDO];
-        ids.extend(
-            partes
-                .iter()
-                .map(|p| self.ids.get(p).copied().unwrap_or(desconhecido)),
-        );
+        Ok(Self(bpe))
     }
     pub fn ler(&self, t: &str) -> Vec<i64> {
         static PALAVRAS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r" |\w+|[^\w\s]+").unwrap());
-        let mut ids = vec![self.ids[IDIOMA]];
+        let ids = &self.0.ids;
+        let mut lidos = vec![ids[IDIOMA]];
         for p in PALAVRAS.find_iter(&pontuar(t)) {
             if p.as_str() == " " {
-                ids.push(self.ids[ESPACO]);
+                lidos.push(ids[ESPACO]);
             } else {
-                self.palavra(p.as_str(), &mut ids);
+                let partes = self.0.separar(p.as_str()).into_iter();
+                lidos.extend(partes.map(|p| *ids.get(&p).unwrap_or(&ids[DESCONHECIDO])));
             }
         }
-        ids
+        lidos
     }
 }
 
@@ -120,10 +88,10 @@ mod testes {
         let nomes = [
             "[pt]", "[SPACE]", "[UNK]", "a", "b", "c", "ab", "bc", "abc", "A", ".",
         ];
-        let leitor = Leitor {
-            ids: nomes.into_iter().map(String::from).zip(0..).collect(),
-            fusoes: [("b c".into(), 0), ("a b".into(), 1), ("a bc".into(), 2)].into(),
-        };
+        let leitor = Leitor(bpe::Bpe::novo(
+            nomes.into_iter().map(String::from).zip(0..).collect(),
+            ["b c", "a b", "a bc"].map(String::from).into(),
+        ));
         assert_eq!(leitor.ler("abc ab x"), [0, 9, 7, 1, 6, 1, 2, 10]);
     }
 }

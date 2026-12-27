@@ -373,8 +373,9 @@ async fn acompanhar_preparo() {
             } else if progresso == 99 {
                 "Preparando o modelo de clonagem…".into()
             } else {
+                let gigas = format!("{:.1}", e["gigas"].as_f64().unwrap_or(0.)).replace('.', ",");
                 format!(
-                    "Baixando o modelo de clonagem: {progresso}% de 3,3 GB. Isso acontece uma única vez."
+                    "Baixando o modelo de clonagem: {progresso}% de {gigas} GB. Isso acontece uma única vez."
                 )
             },
         );

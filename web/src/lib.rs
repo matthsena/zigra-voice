@@ -219,7 +219,10 @@ async fn acao(a: &str, v: &str) -> Res {
             let detalhe = if s["erro"] != "" {
                 campo("erro").to_owned()
             } else if s["carregada"] != true {
-                "O modelo é carregado quando você pede uma fala e liberado após um período sem uso. As vozes prontas usam a Kokoro; as clonadas, em português, usam o Chatterbox.".into()
+                format!(
+                    "O modelo é carregado quando você pede uma fala e liberado após um período sem uso. As vozes prontas usam a Kokoro; as clonadas, em português, usam o {}.",
+                    s["clonagem"]["modelo"].as_str().unwrap_or_default()
+                )
             } else {
                 let onde = if s["na_placa"] == true {
                     "a placa de vídeo (CUDA)"

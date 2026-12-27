@@ -13,7 +13,7 @@ libc = "0.2"
 libloading = "0.9"
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std","optimization","xz"] }
 mp3lame-encoder = { version = "0.3", features = ["std"] }
-ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std","load-dynamic","cuda","api-31"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std","load-dynamic","cuda","half","api-31"] }
 parking_lot = "0.12"
 percent-encoding = "2"
 regex = "1"

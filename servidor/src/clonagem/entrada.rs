@@ -116,7 +116,7 @@ fn i0(x: f64) -> f64 {
     }
     soma
 }
-pub(super) fn reamostrar(som: &[f64], origem: usize, destino: usize) -> Vec<f64> {
+pub fn reamostrar(som: &[f64], origem: usize, destino: usize) -> Vec<f64> {
     if origem == destino {
         return som.to_vec();
     }

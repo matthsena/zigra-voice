@@ -51,6 +51,36 @@ pub(super) fn mel(som: &[f64]) -> Vec<f32> {
         .collect()
 }
 
+/// Filtros triangulares da escala Slaney até `teto`, em 16 kHz: para cada faixa,
+/// as posições e os pesos em uma transformada de `n` pontos.
+pub(super) fn slaney(faixas: usize, n: usize, teto: f64) -> Vec<Vec<(usize, f64)>> {
+    let quebra = 1000. / (200. / 3.);
+    let passo = 6.4f64.ln() / 27.;
+    let hz = |m: f64| {
+        if m < quebra {
+            m * 200. / 3.
+        } else {
+            1000. * ((m - quebra) * passo).exp()
+        }
+    };
+    let maximo = quebra + (teto / 1000.).ln() / passo;
+    let bordas: Vec<_> = (0..faixas + 2)
+        .map(|i| hz(maximo * i as f64 / (faixas + 1) as f64))
+        .collect();
+    bordas
+        .windows(3)
+        .map(|b| {
+            (0..=n / 2)
+                .filter_map(|k| {
+                    let f = k as f64 * 16000. / n as f64;
+                    let peso = ((f - b[0]) / (b[1] - b[0])).min((b[2] - f) / (b[2] - b[1]));
+                    (peso > 0.).then_some((k, peso * 2. / (b[2] - b[0])))
+                })
+                .collect()
+        })
+        .collect()
+}
+
 pub(super) fn inclinacao(som: &[f64]) -> f64 {
     let s = entrada::reamostrar(som, TAXA, 24000);
     let janela = hann(1024, 1024);

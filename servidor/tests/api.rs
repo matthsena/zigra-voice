@@ -26,6 +26,11 @@ impl Drop for Api {
     }
 }
 
+/// Com `ZIGRA_DISPOSITIVO=cuda`, os mesmos testes usam a placa de vídeo.
+fn dispositivo() -> String {
+    std::env::var("ZIGRA_DISPOSITIVO").unwrap_or("cpu".into())
+}
+
 /// Os testes simultâneos dividem um servidor; o último a sair o encerra.
 fn api() -> Arc<Api> {
     static ATUAL: Mutex<Weak<Api>> = Mutex::new(Weak::new());
@@ -39,7 +44,7 @@ fn api() -> Arc<Api> {
         .current_dir(pasta.path())
         .env("SUPER_VOZ_DADOS", pasta.path().join("dados"))
         .env("SUPER_VOZ_VOZES", pasta.path().join("vozes"))
-        .env("ZIGRA_DISPOSITIVO", "cpu")
+        .env("ZIGRA_DISPOSITIVO", dispositivo())
         .env("PORT", "0")
         // Sem PATH, o servidor não tem como chamar programas externos.
         .env("PATH", "/nenhum")
@@ -324,14 +329,15 @@ fn biblioteca_e_mistura() {
 fn clonagem() {
     let api = api();
     // O modelo das vozes clonadas é baixado em segundo plano.
-    loop {
+    let modelo = loop {
         let estado = &api.objeto("/saude")["clonagem"];
         assert_eq!(estado["erro"], "");
         if estado["pronta"] == true {
-            break;
+            break estado["modelo"].clone();
         }
         std::thread::sleep(Duration::from_secs(1));
-    }
+    };
+    let extensao = if modelo == "VoxCPM2" { "vox" } else { "fala" };
     let detalhe = |v: Value| v["detail"].as_str().unwrap().to_owned();
     assert!(detalhe(api.clonar("Clone", false, b"x", 400)).contains("autorização"));
     assert!(detalhe(api.clonar("Clone", true, b"x", 400)).contains("ler esse áudio"));
@@ -360,20 +366,20 @@ fn clonagem() {
         let pedido = json!({"input": "Bom dia.", "voice": nome, "response_format": "wav"});
         // Uma voz antiga, sem identidade, é atualizada ao falar.
         let arquivo = |ext| api.pasta.path().join(format!("vozes/{nome}.{ext}"));
-        let identidade = fs::read(arquivo("fala")).unwrap();
-        fs::remove_file(arquivo("fala")).unwrap();
+        let identidade = fs::read(arquivo(extensao)).unwrap();
+        fs::remove_file(arquivo(extensao)).unwrap();
         let segundos = duracao(&api.falar(pedido).0);
         assert!((0.3..4.).contains(&segundos), "{segundos}");
-        assert_eq!(api.objeto("/saude")["modelo"], "Chatterbox");
-        assert_eq!(fs::read(arquivo("fala")).unwrap().len(), identidade.len());
-        for ext in ["npy", "wav", "fala"] {
+        assert_eq!(api.objeto("/saude")["modelo"], modelo);
+        assert_eq!(fs::read(arquivo(extensao)).unwrap().len(), identidade.len());
+        for ext in ["npy", "wav", extensao] {
             // Só o dono lê as vozes.
             let modo = fs::metadata(arquivo(ext)).unwrap().permissions().mode();
             assert_eq!(modo & 0o077, 0);
         }
         vozes.push(fs::read(arquivo("npy")).unwrap());
         api.apagar(&format!("/vozes?voz={id}"), 204);
-        assert!(!arquivo("fala").exists());
+        assert!(!arquivo(extensao).exists());
     }
     let timbres = vozes.iter().map(|v| {
         let linha = &v[128..128 + 128 * 4];
@@ -414,7 +420,7 @@ fn idiomas_e_formatos() {
     }
     // Falas avulsas não entram no histórico.
     assert_eq!(api.objeto("/geracoes?busca=avulsa"), json!([]));
-    assert_eq!(api.objeto("/saude")["na_placa"], false);
+    assert_eq!(api.objeto("/saude")["na_placa"], dispositivo() != "cpu");
 }
 
 #[test]
