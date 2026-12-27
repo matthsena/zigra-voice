@@ -331,11 +331,12 @@ pub fn pesos() {
 pub fn clone() {
     formulario(
         "Clonar voz",
-        "Crie uma aproximação de uma voz com o inno-kokoro. O resultado pode variar.",
+        "Crie uma cópia de uma voz a partir de uma gravação curta.",
         &format!(
             r#"
+        <div id="preparo" hidden><label for="baixado" id="preparo-texto"></label><progress id="baixado" max="100"></progress></div>
         <div class="upload"><span class="grande">{}</span><h2>Áudio de referência</h2>
-        <p>Use de 5 a 30 segundos de fala clara e sem música.<br>MP3, WAV, M4A ou WebM · Até 60 MB</p>
+        <p>Fale por 10 a 30 segundos, perto do microfone, em um lugar silencioso e sem música.<br>A voz criada imita também o tom e o ritmo da gravação.<br>MP3, WAV, M4A ou WebM · Até 60 MB</p>
         <div class="acoes wrap"><button data-act="gravar" id="gravar" class="btn">{} Gravar voz</button>
         <label class="btn" id="enviar-label">{} Selecionar arquivo<input type="file" accept="audio/*,.webm,.m4a" id="referencia"></label></div>
         <div id="amostra" hidden><div class="linha"><span class="truncate" id="arquivo"></span>{}</div><audio controls id="previa"></audio></div></div>
@@ -347,7 +348,38 @@ pub fn clone() {
         ),
         "clonar",
         "Clonar voz",
-    )
+    );
+    spawn_local(acompanhar_preparo())
+}
+/// Mostra o download do modelo de clonagem até ele terminar.
+async fn acompanhar_preparo() {
+    loop {
+        let estado = get::<Value>("/saude").await.unwrap_or_default();
+        if !existe("preparo") {
+            return;
+        }
+        let e = &estado["clonagem"];
+        mostrar("preparo", e["pronta"] == false);
+        if e["pronta"] == true {
+            return;
+        }
+        let progresso = e["progresso"].as_u64().unwrap_or(0);
+        alternar("baixado", "hidden", e["erro"] != "");
+        let _ = el("baixado").set_attribute("value", &progresso.to_string());
+        text(
+            "preparo-texto",
+            &if e["erro"] != "" {
+                "Não consegui baixar o modelo de clonagem. Confira a internet e o espaço em disco e reinicie o Zigra Voice.".into()
+            } else if progresso == 99 {
+                "Preparando o modelo de clonagem…".into()
+            } else {
+                format!(
+                    "Baixando o modelo de clonagem: {progresso}% de 3,3 GB. Isso acontece uma única vez."
+                )
+            },
+        );
+        TimeoutFuture::new(2000).await;
+    }
 }
 fn referencia(blob: Option<Blob>, nome: &str) {
     let a = el("previa").unchecked_into::<HtmlAudioElement>();
@@ -396,7 +428,11 @@ async fn gravar() -> Res {
         return Ok(());
     }
     let opts = MediaStreamConstraints::new();
-    opts.set_audio_bool(true);
+    // Os filtros de chamada do navegador mudam o timbre; o servidor limpa o ruído.
+    let som = MediaTrackConstraints::new();
+    som.set_echo_cancellation_bool(false);
+    som.set_noise_suppression_bool(false);
+    opts.set_audio_media_track_constraints(&som);
     let dispositivos = win()
         .navigator()
         .media_devices()

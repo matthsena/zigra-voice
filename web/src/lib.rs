@@ -101,13 +101,15 @@ async fn saude() {
         let (titulo, info, cor) = match resposta {
             Err(_) => ("Sem conexão", "Verifique o servidor", "erro"),
             Ok(ref s) if s["erro"] != "" => ("Falha no motor", "Ver detalhes", "erro"),
-            Ok(ref s) if s["pronta"] == false => ("Carregando…", "Kokoro 1.0", "espera"),
-            Ok(ref s) if s["carregada"] == false => ("Motor local", "Kokoro 1.0", ""),
-            Ok(ref s) if s["na_placa"] == true => ("Motor local", "Kokoro 1.0 · GPU", ""),
-            _ => ("Motor local", "Kokoro 1.0 · CPU", ""),
+            Ok(ref s) if s["pronta"] == false => ("Carregando…", "", "espera"),
+            Ok(ref s) if s["carregada"] == false => ("Motor local", "", ""),
+            Ok(ref s) if s["na_placa"] == true => ("Motor local", " · GPU", ""),
+            _ => ("Motor local", " · CPU", ""),
         };
         text("status", titulo);
-        text("detalhe", info);
+        let modelo = resposta.as_ref().ok().and_then(|s| s["modelo"].as_str());
+        let modelo = modelo.filter(|_| cor != "erro").unwrap_or_default();
+        text("detalhe", &format!("{modelo}{info}"));
         el("led").set_class_name(cor);
         TimeoutFuture::new(if cor.is_empty() { 10000 } else { 1800 }).await;
     }
@@ -213,20 +215,24 @@ async fn acao(a: &str, v: &str) -> Res {
         "codigo" => codigo(v),
         "motor" => {
             let s = get::<Value>("/saude").await?;
+            let campo = |nome: &str| s[nome].as_str().unwrap_or_default();
             let detalhe = if s["erro"] != "" {
-                s["erro"].as_str().unwrap_or_default()
+                campo("erro").to_owned()
             } else if s["carregada"] != true {
-                "A Kokoro é carregada quando você pede uma fala. O modelo é liberado após um período sem uso."
-            } else if s["na_placa"] == true {
-                "A Kokoro está usando a placa de vídeo (CUDA)."
+                "O modelo é carregado quando você pede uma fala e liberado após um período sem uso. As vozes prontas usam a Kokoro; as clonadas, em português, usam o Chatterbox.".into()
             } else {
-                "A Kokoro está usando o processador (CPU)."
+                let onde = if s["na_placa"] == true {
+                    "a placa de vídeo (CUDA)"
+                } else {
+                    "o processador (CPU)"
+                };
+                format!("Em uso: {}, com {onde}.", campo("modelo"))
             };
             modal(
                 "Motor local",
                 &format!(
                     r#"<p>{}</p><p>Seus textos, áudios e vozes ficam neste computador.</p><a class="btn" href="/api-local">Ver API local {}</a>"#,
-                    esc(detalhe),
+                    esc(&detalhe),
                     icon("arrow-right")
                 ),
             );
