@@ -323,6 +323,15 @@ fn biblioteca_e_mistura() {
 #[ignore = "baixa os modelos; use --include-ignored"]
 fn clonagem() {
     let api = api();
+    // O modelo das vozes clonadas é baixado em segundo plano.
+    loop {
+        let estado = &api.objeto("/saude")["clonagem"];
+        assert_eq!(estado["erro"], "");
+        if estado["pronta"] == true {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
     let detalhe = |v: Value| v["detail"].as_str().unwrap().to_owned();
     assert!(detalhe(api.clonar("Clone", false, b"x", 400)).contains("autorização"));
     assert!(detalhe(api.clonar("Clone", true, b"x", 400)).contains("ler esse áudio"));
@@ -349,15 +358,22 @@ fn clonagem() {
         assert!(gravacao.starts_with(b"RIFF"));
         assert_eq!(gravacao[24..28], 44_100u32.to_le_bytes());
         let pedido = json!({"input": "Bom dia.", "voice": nome, "response_format": "wav"});
-        assert!(duracao(&api.falar(pedido).0) > 0.3);
-        for ext in ["npy", "wav"] {
-            let arquivo = api.pasta.path().join(format!("vozes/{nome}.{ext}"));
+        // Uma voz antiga, sem identidade, é atualizada ao falar.
+        let arquivo = |ext| api.pasta.path().join(format!("vozes/{nome}.{ext}"));
+        let identidade = fs::read(arquivo("fala")).unwrap();
+        fs::remove_file(arquivo("fala")).unwrap();
+        let segundos = duracao(&api.falar(pedido).0);
+        assert!((0.3..4.).contains(&segundos), "{segundos}");
+        assert_eq!(api.objeto("/saude")["modelo"], "Chatterbox");
+        assert_eq!(fs::read(arquivo("fala")).unwrap().len(), identidade.len());
+        for ext in ["npy", "wav", "fala"] {
             // Só o dono lê as vozes.
-            let modo = fs::metadata(arquivo).unwrap().permissions().mode();
+            let modo = fs::metadata(arquivo(ext)).unwrap().permissions().mode();
             assert_eq!(modo & 0o077, 0);
         }
-        vozes.push(fs::read(api.pasta.path().join(format!("vozes/{nome}.npy"))).unwrap());
+        vozes.push(fs::read(arquivo("npy")).unwrap());
         api.apagar(&format!("/vozes?voz={id}"), 204);
+        assert!(!arquivo("fala").exists());
     }
     let timbres = vozes.iter().map(|v| {
         let linha = &v[128..128 + 128 * 4];

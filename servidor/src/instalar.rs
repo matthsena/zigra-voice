@@ -4,7 +4,7 @@ use anyhow::ensure;
 use sha2::{Digest, Sha256};
 use std::{
     ffi::OsString,
-    io::{self, IsTerminal, Read, Write},
+    io::{self, IsTerminal, Read, Seek, Write},
     os::unix::process::CommandExt,
     path::Path,
     process::Command,
@@ -36,6 +36,63 @@ const MODELOS: [(&str, &str, &str); 4] = [
         "71cb8e93544f697043197f27fa7f13f0f9f9161076b092aaff6d0894fec2b0e8",
     ),
 ];
+const CHATTERBOX: &str = "https://huggingface.co/Masterx/chatterbox-multilingual-v3-ONNX/resolve/19b94afe41de738624b2f3afc75b4cd56221fbeb/onnx";
+const PT_BR: &str = "https://huggingface.co/ResembleAI/Chatterbox-Multilingual-pt-br/resolve/b3952f18bc2eaa72b9bd7c17d2c4653bcad4770d";
+/// Modelo das vozes clonadas. O primeiro arquivo sai do disco depois da conversão.
+const CLONAGEM: [(&str, &str, &str); 10] = [
+    (
+        PT_BR,
+        replica::conversao::ORIGINAL,
+        "074aaf65255eb9cb960288f7cc72e09d3b5008f6e0b14868c0d4e5b0bd7cbb6c",
+    ),
+    (
+        PT_BR,
+        "grapheme_mtl_merged_expanded_v1.json",
+        "69632f47220a788a52ce2661d096453c5655e9bf25289d89a8d832c46ee07dbf",
+    ),
+    (
+        "https://huggingface.co/onnx-community/chatterbox-multilingual-ONNX/resolve/452d3f434aa592098f1eedac9099f33642ab2da5/onnx",
+        replica::conversao::LINGUAGEM_GPU,
+        "0c36a5bbbc2a4ed8c345033896612cd320fd0971a0f5e6447ab4cdd2d7f22e36",
+    ),
+    (
+        CHATTERBOX,
+        replica::conversao::LINGUAGEM_CPU,
+        "91846c24706116f87b39aac5b13aa1a67243b6f973bc433327d143b8eff9fde6",
+    ),
+    (
+        CHATTERBOX,
+        "conditional_decoder.onnx",
+        "f494d8fed14f269e969a58ccbd627cdfb5eb889d0816c7fde09621fdcb160128",
+    ),
+    (
+        CHATTERBOX,
+        "conditional_decoder.onnx_data",
+        "f41f149c1a30c273133739e873294e28dbc3c4ae6376b0a501e9cd21de286835",
+    ),
+    (
+        CHATTERBOX,
+        "speech_encoder.onnx",
+        "012a9583c0a9560afa11307b585f1e799fca0e1701bdae53fa34766da78f8eae",
+    ),
+    (
+        CHATTERBOX,
+        "speech_encoder.onnx_data",
+        "f1f663a1a03aa885f8f0fcaa730dd8dfbce8caad514093b13c9682a4a2842990",
+    ),
+    (
+        "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18",
+        "ve.safetensors",
+        "f0921cab452fa278bc25cd23ffd59d36f816d7dc5181dd1bef9751a7fb61f63c",
+    ),
+    (
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models",
+        "dpdfnet2_48khz_hr.onnx",
+        "0b399f8a58dc4d70d8cd97541f5c39869406145193b957d00a03b66070944928",
+    ),
+];
+/// Soma aproximada dos arquivos acima, em bytes.
+const TOTAL_CLONAGEM: u64 = 3_294_000_000;
 const ESPEAK: (&str, &str) = (
     "https://files.pythonhosted.org/packages/de/1e/25ec5ab07528c0fbb215a61800a38eca05c8a99445515a02d7fa5debcb32/espeakng_loader-0.2.4-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
     "08721baf27d13d461f6be6eed9a65277e70d68234ff484fd8b9897b222cdcb6d",
@@ -107,23 +164,59 @@ fn travar(dir: &Path) -> Result<fs::File> {
     Ok(trava)
 }
 
-fn baixar(url: &str, sha: &str, destino: &Path) -> Result<()> {
+/// Baixa e confere. Um download interrompido continua de onde parou.
+fn baixar(url: &str, sha: &str, destino: &Path, avisar: &dyn Fn(u64)) -> Result<()> {
     for tentativa in 1.. {
-        match tentar(url, sha, destino) {
+        match tentar(url, sha, destino, avisar) {
             Err(e) if tentativa < 3 => eprintln!("{e:#}. Tentando de novo."),
             r => return r.with_context(|| format!("Falha ao baixar {url}")),
         }
     }
     unreachable!()
 }
-fn tentar(url: &str, sha: &str, destino: &Path) -> Result<()> {
+fn tentar(url: &str, sha: &str, destino: &Path, avisar: &dyn Fn(u64)) -> Result<()> {
     let agente: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(30)))
         .timeout_recv_response(Some(Duration::from_secs(60)))
         .build()
         .into();
-    let mut resposta = agente.get(url).call()?;
-    let total = resposta.body().content_length().unwrap_or(0);
+    let mut hash = Sha256::new();
+    let mut arquivo = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(destino)?;
+    let mut buffer = vec![0; 1 << 18];
+    let mut lidos = 0;
+    loop {
+        let n = arquivo.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
+        lidos += n as u64;
+    }
+    let mut resposta = agente.get(url);
+    if lidos > 0 {
+        resposta = resposta.header("Range", format!("bytes={lidos}-"));
+    }
+    let mut resposta = match resposta.call() {
+        // O arquivo já estava completo ou é de outra versão.
+        Err(ureq::Error::StatusCode(416)) if hexa(hash.finalize_reset()) == sha => return Ok(()),
+        Err(ureq::Error::StatusCode(416)) => {
+            arquivo.set_len(0)?;
+            anyhow::bail!("Sobra de outro download em {}", destino.display());
+        }
+        r => r?,
+    };
+    if resposta.status() != 206 {
+        arquivo.set_len(0)?;
+        arquivo.rewind()?;
+        hash.reset();
+        lidos = 0;
+    }
+    let total = resposta.body().content_length().map_or(0, |n| n + lidos);
     let nome = url.rsplit('/').next().unwrap_or(url);
     let mb = |bytes: u64| bytes as f64 / 1e6;
     let terminal = io::stderr().is_terminal();
@@ -131,9 +224,7 @@ fn tentar(url: &str, sha: &str, destino: &Path) -> Result<()> {
         eprintln!("Baixando {nome} ({:.0} MB)", mb(total));
     }
     let mut origem = resposta.body_mut().as_reader();
-    let mut arquivo = fs::File::create(destino)?;
-    let (mut hash, mut lidos, mut mostrado) = (Sha256::new(), 0, None);
-    let mut buffer = vec![0; 1 << 18];
+    let mut mostrado = None;
     loop {
         let n = origem.read(&mut buffer)?;
         if n == 0 {
@@ -142,6 +233,7 @@ fn tentar(url: &str, sha: &str, destino: &Path) -> Result<()> {
         hash.update(&buffer[..n]);
         arquivo.write_all(&buffer[..n])?;
         lidos += n as u64;
+        avisar(lidos);
         let porcento = (lidos * 100).checked_div(total);
         if terminal && mostrado != Some(porcento) {
             eprint!(
@@ -155,26 +247,52 @@ fn tentar(url: &str, sha: &str, destino: &Path) -> Result<()> {
     if terminal {
         eprintln!();
     }
-    ensure!(
-        hexa(hash.finalize()) == sha,
-        "{nome} chegou diferente do esperado"
-    );
+    if hexa(hash.finalize()) != sha {
+        arquivo.set_len(0)?;
+        anyhow::bail!("{nome} chegou diferente do esperado");
+    }
     Ok(())
 }
 
-pub fn modelos(dir: &Path) -> Result<()> {
-    let falta = |nome| !fs::metadata(dir.join(nome)).is_ok_and(|m| m.len() > 0);
-    if !MODELOS.iter().any(|m| falta(m.1)) {
+/// Baixa os arquivos que faltam e avisa quantos bytes já estão na pasta.
+fn completar(dir: &Path, lista: &[(&str, &str, &str)], avisar: &dyn Fn(u64)) -> Result<()> {
+    let tamanho = |nome| fs::metadata(dir.join(nome)).map_or(0, |m| m.len());
+    if lista.iter().all(|m| tamanho(m.1) > 0) {
         return Ok(());
     }
     let _trava = travar(dir)?;
-    for (origem, nome, sha) in MODELOS.into_iter().filter(|m| falta(m.1)) {
+    let mut prontos = 0;
+    for (origem, nome, sha) in lista {
         let destino = dir.join(nome);
-        criar_pasta_de(&destino)?;
-        let parcial = dir.join(format!("{nome}.parcial"));
-        let arquivo = nome.rsplit('/').next().unwrap_or(nome);
-        baixar(&format!("{origem}/{arquivo}"), sha, &parcial)?;
-        fs::rename(parcial, destino)?;
+        if tamanho(nome) == 0 {
+            criar_pasta_de(&destino)?;
+            let parcial = dir.join(format!("{nome}.parcial"));
+            let arquivo = nome.rsplit('/').next().unwrap_or(nome);
+            let avisar = |lidos| avisar(prontos + lidos);
+            baixar(&format!("{origem}/{arquivo}"), sha, &parcial, &avisar)?;
+            fs::rename(parcial, &destino)?;
+        }
+        prontos += tamanho(nome);
+        avisar(prontos);
+    }
+    Ok(())
+}
+pub fn modelos(dir: &Path) -> Result<()> {
+    completar(dir, &MODELOS, &|_| ())
+}
+/// Modelo das vozes clonadas. `avisar` recebe a porcentagem baixada.
+pub fn clonagem(modelos: &Path, avisar: &dyn Fn(u64)) -> Result<()> {
+    let dir = modelos.join(replica::PASTA);
+    let pronto = || dir.join(replica::conversao::TABELAS).is_file();
+    // O primeiro arquivo da lista só é necessário antes da conversão.
+    let lista = &CLONAGEM[usize::from(pronto())..];
+    completar(&dir, lista, &|b| avisar((b * 100 / TOTAL_CLONAGEM).min(99)))?;
+    if !pronto() {
+        let _trava = travar(&dir)?;
+        if !pronto() {
+            eprintln!("Preparando o modelo de clonagem");
+            replica::conversao::converter(&dir)?;
+        }
     }
     Ok(())
 }
@@ -206,7 +324,7 @@ fn pacote(
     fs::create_dir_all(&novo)?;
     let feito = (|| {
         let arquivo = tmp.join("arquivo");
-        baixar(url, sha, &arquivo)?;
+        baixar(url, sha, &arquivo, &|_| ())?;
         extrair(fs::File::open(arquivo)?, &novo)
             .with_context(|| format!("Falha ao extrair {nome}"))?;
         Ok(fs::rename(&novo, &destino)?)

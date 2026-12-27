@@ -8,6 +8,7 @@ anyhow = "1"
 axum = { version = "0.8", features = ["multipart"] }
 flate2 = "1"
 fancy-regex = "0.22"
+half = "2"
 libc = "0.2"
 libloading = "0.9"
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std","optimization","xz"] }

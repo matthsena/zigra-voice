@@ -47,6 +47,12 @@ pub fn cabecalho(bytes: u64, taxa: usize) -> Result<Vec<u8>> {
 pub fn pcm(som: &[i16]) -> Vec<u8> {
     som.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
+/// De decimais entre -1 e 1 para 16 bits.
+pub fn em_i16(som: &[f32]) -> Vec<i16> {
+    som.iter()
+        .map(|x| (x.clamp(-1., 1.) * 32767.) as i16)
+        .collect()
+}
 pub fn amostras(pcm: &[u8]) -> Vec<i16> {
     let pares = pcm.as_chunks::<2>().0;
     pares.iter().map(|x| i16::from_le_bytes(*x)).collect()
@@ -127,7 +133,7 @@ pub fn produzir(s: &App, id: &str) {
     let path = caminho(s, id);
     let criar = || -> Result<()> {
         let f = banco::exigir(s, id)?;
-        let voz = s.vozes.obter(&f.pedido.voz)?;
+        let voz = vozes::preparar(s, &f.pedido)?;
         let mut arquivo = fs::File::create(&path)?;
         arquivo.write_all(&cabecalho(0, TAXA)?)?;
         let mut volumes = vec![];
@@ -383,7 +389,7 @@ pub async fn avulsa(State(s): State<App>, Json(p): Json<OpenAI>) -> Api<Response
     let app = s.clone();
     let (pedido, voz) = bloquear(move || {
         pedido.validar()?;
-        let voz = app.vozes.obter(&pedido.voz)?;
+        let voz = vozes::preparar(&app, &pedido)?;
         Ok((pedido, voz))
     })
     .await?;
@@ -421,15 +427,15 @@ pub async fn amostra(
         if q.texto.chars().count()>300 {
             return Err(recusar("Use até 300 caracteres na prévia."));
         }
-        let voz = app.vozes.obter(&q.voz)?;
         let previa = !q.texto.trim().is_empty() || (q.voz.contains('+') && q.voz!=PADRAO);
         let texto = if q.texto.trim().is_empty() {FRASE} else {q.texto.trim()};
+        let texto = texto.to_owned();
+        let pedido = Pedido { texto,voz:q.voz,velocidade:1.,idioma:"pt-br".into() };
+        pedido.validar()?;
+        let voz = vozes::preparar(&app, &pedido)?;
         let mut chave = Sha256::new();
-        // Calcule a chave em lotes, sem manter uma segunda cópia da matriz.
-        for bloco in voz.as_chunks::<256>().0 {
-            chave.update(bloco.map(f32::to_le_bytes).as_flattened());
-        }
-        let hash = hexa(chave.chain_update(texto).finalize());
+        voz.identificar(|bloco| chave.update(bloco))?;
+        let hash = hexa(chave.chain_update(&pedido.texto).finalize());
         let pasta = app.dados.join("amostras");
         let prefixo = if previa {"previa-"} else {""};
         let path = pasta.join(format!("{prefixo}{hash}.mp3"));
@@ -438,8 +444,6 @@ pub async fn amostra(
         }
         let mut tmp = tempfile::NamedTempFile::new_in(&pasta)?;
         let mut e = encoder()?;
-        let pedido = Pedido { texto:texto.into(),voz:q.voz,velocidade:1.,idioma:"pt-br".into() };
-        pedido.validar()?;
         app.motor.sintetizar(&pedido,&voz,|v| {
             tmp.write_all(&mp3(&mut e,v)?)?;
             Ok(())

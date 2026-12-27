@@ -12,6 +12,7 @@ macro_rules! re {
 }
 
 mod espeak;
+mod extenso;
 mod linhas;
 mod normalizar;
 #[cfg(test)]
@@ -30,6 +31,18 @@ pub fn preparar(t: &str, idioma: &str) -> Result<String> {
         return Ok(String::new());
     }
     espeak::fonemas(&normalizar::limpar(t, idioma)?, idioma)
+}
+
+/// Texto pronto para o modelo que lê letras, em partes que cabem em uma geração.
+pub fn narrar(t: &str) -> Result<Vec<String>> {
+    let t = extenso::escrever(&normalizar::limpar(t, "pt-br")?);
+    let mut partes = vec![];
+    partir(&t, 200, &mut partes);
+    Ok(partes
+        .into_iter()
+        .filter(|p| p.chars().any(char::is_alphanumeric))
+        .map(str::to_owned)
+        .collect())
 }
 
 /// Reduz qualquer sequência de espaços a um só e apara as pontas.

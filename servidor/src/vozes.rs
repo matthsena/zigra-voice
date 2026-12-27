@@ -255,10 +255,11 @@ impl Catalogo {
         }
         Ok(())
     }
-    fn guardar(&self, nome: &str, tmp: &std::path::Path, ext: &str) -> Result<Value> {
+    fn guardar(&self, nome: &str, tmp: &std::path::Path, extras: &[&str]) -> Result<Value> {
         let _trava = self.escrita.lock();
         self.livre(nome)?;
-        for e in [ext, "npy"] {
+        // A matriz vai por último: é ela que faz a voz aparecer na biblioteca.
+        for e in extras.iter().chain(&["npy"]) {
             fs::rename(tmp.join(format!("voz.{e}")), self.arquivo_de(nome, e))?;
         }
         self.ficha(nome)
@@ -328,10 +329,101 @@ pub async fn misturar(State(s): State<App>, Json(m): Json<Mistura>) -> Api<(Code
         )?;
         Ok((
             Code::CREATED,
-            Json(s.vozes.guardar(&nome, tmp.path(), "json")?),
+            Json(s.vozes.guardar(&nome, tmp.path(), &["json"])?),
         ))
     })
     .await
+}
+/// Cria os arquivos da voz ao lado da gravação, em outro processo.
+fn analisar(s: &App, audio: &std::path::Path) -> Result<()> {
+    s.clonador.conferir()?;
+    let saida = s
+        .nativas
+        .processo("--clonar")
+        .arg(audio)
+        .arg(&s.modelos)
+        .output()?;
+    if !saida.status.success() {
+        eprintln!("{}", String::from_utf8_lossy(&saida.stderr));
+        return Err(recusar(if saida.stdout.is_empty() {
+            "Erro ao criar a voz. Confira o áudio e o modelo.".into()
+        } else {
+            String::from_utf8_lossy(&saida.stdout).into_owned()
+        }));
+    }
+    Ok(())
+}
+/// Escolhe como falar: em português, uma voz clonada usa a própria gravação.
+/// Misturas e outros idiomas usam a matriz da Kokoro.
+pub fn preparar(s: &App, p: &banco::Pedido) -> Result<motor::Voz> {
+    let nome = p.voz.trim();
+    let gravacao = s.vozes.arquivo_de(nome, "wav");
+    if p.idioma != "pt-br" || !s.vozes.minha(nome) || !gravacao.is_file() {
+        return Ok(motor::Voz::Kokoro(s.vozes.obter(&p.voz)?));
+    }
+    s.clonador.conferir()?;
+    let identidade = s.vozes.arquivo_de(nome, "fala");
+    if !identidade.is_file() {
+        // Vozes criadas antes deste modelo: aproveita a gravação guardada.
+        let _trava = s.vozes.escrita.lock();
+        if !identidade.is_file() {
+            let tmp = tempfile::tempdir_in(&s.vozes.pasta)?;
+            let audio = tmp.path().join("entrada");
+            fs::copy(&gravacao, &audio)?;
+            analisar(s, &audio)?;
+            fs::rename(tmp.path().join("voz.fala"), &identidade)?;
+        }
+    }
+    Ok(motor::Voz::Clonada(identidade))
+}
+/// Situação do modelo de clonagem, baixado em segundo plano.
+#[derive(Default)]
+pub struct Clonador {
+    estado: Mutex<Preparo>,
+}
+#[derive(Clone, Default)]
+enum Preparo {
+    #[default]
+    Inicio,
+    Baixando(u64),
+    Pronto,
+    Falhou(String),
+}
+impl Clonador {
+    pub fn instalar(&self, modelos: &std::path::Path) {
+        let avisar = |porcento| *self.estado.lock() = Preparo::Baixando(porcento);
+        let fim = match instalar::clonagem(modelos, &avisar) {
+            Ok(()) => Preparo::Pronto,
+            Err(e) => {
+                eprintln!("Modelo de clonagem: {e:#}");
+                Preparo::Falhou(e.to_string())
+            }
+        };
+        *self.estado.lock() = fim;
+    }
+    pub fn estado(&self) -> Value {
+        let (pronta, progresso, erro) = match &*self.estado.lock() {
+            Preparo::Inicio => (false, 0, String::new()),
+            Preparo::Baixando(n) => (false, *n, String::new()),
+            Preparo::Pronto => (true, 100, String::new()),
+            Preparo::Falhou(e) => (false, 0, e.clone()),
+        };
+        json!({"pronta":pronta,"progresso":progresso,"erro":erro})
+    }
+    fn conferir(&self) -> Result<()> {
+        match &*self.estado.lock() {
+            Preparo::Pronto => Ok(()),
+            Preparo::Falhou(_) => Err(conflito(
+                "Não consegui baixar o modelo de clonagem. Confira a internet e o espaço em disco e reinicie o Zigra Voice.",
+            )),
+            Preparo::Baixando(n) => Err(conflito(&format!(
+                "O modelo de clonagem ainda está sendo baixado ({n}%). Tente de novo daqui a pouco."
+            ))),
+            Preparo::Inicio => Err(conflito(
+                "O modelo de clonagem está sendo preparado. Tente de novo daqui a pouco.",
+            )),
+        }
+    }
 }
 pub async fn clonar(State(s): State<App>, mut form: Multipart) -> Api<(Code, Json<Value>)> {
     use tokio::io::AsyncWriteExt;
@@ -387,23 +479,10 @@ pub async fn clonar(State(s): State<App>, mut form: Multipart) -> Api<(Code, Jso
     bloquear(move || {
         let nome = novo_nome(&nome)?;
         app.vozes.livre(&nome)?;
-        let saida = app
-            .nativas
-            .processo("--clonar")
-            .arg(audio)
-            .arg(app.modelos.join("inno-kokoro/model.safetensors"))
-            .output()?;
-        if !saida.status.success() {
-            eprintln!("{}", String::from_utf8_lossy(&saida.stderr));
-            return Err(recusar(if saida.stdout.is_empty() {
-                "Erro ao criar a voz. Confira o áudio e o modelo.".into()
-            } else {
-                String::from_utf8_lossy(&saida.stdout).into_owned()
-            }));
-        }
+        analisar(&app, &audio)?;
         Ok((
             Code::CREATED,
-            Json(app.vozes.guardar(&nome, tmp.path(), "wav")?),
+            Json(app.vozes.guardar(&nome, tmp.path(), &["wav", "fala"])?),
         ))
     })
     .await
@@ -424,7 +503,7 @@ pub async fn apagar(State(s): State<App>, Query(q): Query<Voz>) -> Api<Code> {
         if !s.vozes.minha(&q.voz) {
             return Err(recusar("Só dá para apagar as vozes que você criou."));
         }
-        for e in ["npy", "json", "wav"] {
+        for e in ["npy", "json", "wav", "fala"] {
             let p = s.vozes.arquivo_de(&q.voz, e);
             if p.exists() {
                 fs::remove_file(p)?

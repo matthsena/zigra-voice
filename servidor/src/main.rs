@@ -4,6 +4,7 @@ mod clonagem;
 mod instalar;
 mod motor;
 mod projetos;
+mod replica;
 mod site;
 mod texto;
 mod vozes;
@@ -57,6 +58,7 @@ struct Servidor {
     ao_vivo: Mutex<HashMap<String, Arc<audio::Progresso>>>,
     avulsas: Arc<Semaphore>,
     clonagem: Semaphore,
+    clonador: vozes::Clonador,
 }
 
 #[derive(Debug)]
@@ -187,9 +189,15 @@ async fn local(req: Request, next: Next) -> Response {
     r
 }
 
+async fn saude(State(s): State<App>) -> Json<Value> {
+    let mut estado = s.motor.estado();
+    estado["clonagem"] = s.clonador.estado();
+    Json(estado)
+}
+
 fn rotas(app: App) -> Router {
     let api=Router::new()
-        .route("/saude",get(|State(s):State<App>|async move{Json(s.motor.estado())}))
+        .route("/saude",get(saude))
         .route("/idiomas",get(||async{Json(IDIOMAS.into_iter().collect::<HashMap<_,_>>())}))
         .route("/totais",get(banco::totais))
         .route("/vozes",get(vozes::listar).delete(vozes::apagar))
@@ -240,9 +248,10 @@ fn main() -> Result<()> {
     let arg = |i| env::args_os().nth(i).map(PathBuf::from);
     match env::args().nth(1).as_deref() {
         Some("--inferir") => motor::executar(arg(2).context("Modelo ausente")?),
+        Some("--replicar") => replica::executar(&arg(2).context("Modelo ausente")?),
         Some("--clonar") => clonagem::executar(
             &arg(2).context("Gravação ausente")?,
-            &arg(3).context("Modelo ausente")?,
+            &arg(3).context("Modelos ausentes")?,
         ),
         Some("--cuda") => instalar::conferir_cuda(),
         Some(outro) => anyhow::bail!("Opção desconhecida: {outro}"),
@@ -282,6 +291,7 @@ fn servir() -> Result<()> {
         ao_vivo: Mutex::default(),
         avulsas: Arc::new(Semaphore::new(3)),
         clonagem: Semaphore::new(1),
+        clonador: Default::default(),
     });
     for fila in [rx, livro] {
         let s = app.clone();
@@ -291,6 +301,8 @@ fn servir() -> Result<()> {
             }
         });
     }
+    let s = app.clone();
+    thread::spawn(move || s.clonador.instalar(&s.modelos));
     let s = app.clone();
     thread::spawn(move || {
         loop {

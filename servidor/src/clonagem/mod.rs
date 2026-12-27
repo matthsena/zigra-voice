@@ -10,6 +10,8 @@ use std::{f64::consts::PI, io::Write, path::Path};
 
 mod entrada;
 mod espectro;
+mod identidade;
+mod limpeza;
 mod minimos;
 mod prosodia;
 mod tom;
@@ -200,15 +202,13 @@ impl Tabelas {
     }
 }
 
-/// Matriz da voz e gravação tratada, em 44,1 kHz mono.
-fn criar(audio: &Path, modelo: &Path) -> Result<(Vec<f32>, Vec<f64>)> {
-    // As recusas da leitura já são mensagens para a pessoa.
-    let som = entrada::referencia(audio).map_err(|e| recusar(e.to_string()))?;
+/// Matriz da voz para a Kokoro, a partir da gravação em 44,1 kHz mono.
+fn criar(som: &[f64], modelo: &Path) -> Result<Vec<f32>> {
     // O modelo mede só os primeiros 30 segundos.
     let trecho = &som[..som.len().min(30 * TAXA)];
     let tabelas = Tabelas::abrir(modelo)?;
     let mel = espectro::mel(&entrada::reamostrar(trecho, TAXA, 16_000));
-    let (mut rede, _) = motor::sessao(&modelo.with_file_name("model.onnx"), false)?;
+    let mut rede = motor::sessao(&modelo.with_file_name("model.onnx"), false)?;
     let saida = rede.run(ort::inputs![
         "fbank" => Tensor::from_array(([1, mel.len() / 80, 80], mel))?
     ])?;
@@ -220,26 +220,31 @@ fn criar(audio: &Path, modelo: &Path) -> Result<(Vec<f32>, Vec<f64>)> {
             "A voz criada saiu com defeito; tente outra gravação.",
         ));
     }
-    Ok((voz, som))
+    Ok(voz)
 }
 
-/// Ponto de entrada de `--clonar`. Escreve voz.npy e voz.wav ao lado do envio.
-/// Uma recusa sai em texto na saída padrão; falhas internas, no terminal.
-pub fn executar(audio: &Path, modelo: &Path) -> Result<()> {
-    let (voz, som) = match criar(audio, modelo) {
-        Err(e) if e.is::<Falha>() => {
-            print!("{e}");
-            std::process::exit(1);
-        }
-        r => r?,
-    };
-    vozes::gravar(&voz, fs::File::create(audio.with_file_name("voz.npy"))?)?;
-    let pcm: Vec<_> = som
-        .iter()
-        .map(|x| (x.clamp(-1., 1.) * 32767.) as i16)
-        .collect();
-    let mut wav = fs::File::create(audio.with_file_name("voz.wav"))?;
-    wav.write_all(&audio::cabecalho(pcm.len() as u64 * 2, TAXA)?)?;
-    wav.write_all(&audio::pcm(&pcm))?;
-    Ok(())
+/// Ponto de entrada de `--clonar`. Escreve voz.wav, voz.npy e voz.fala ao lado
+/// do envio. Uma recusa sai em texto na saída padrão; falhas internas, no terminal.
+pub fn executar(audio: &Path, modelos: &Path) -> Result<()> {
+    let feito = (|| -> Result<()> {
+        // As recusas da leitura já são mensagens para a pessoa.
+        let som = entrada::referencia(audio).map_err(|e| recusar(e.to_string()))?;
+        identidade::criar(&som, &modelos.join(replica::PASTA))?
+            .gravar(&audio.with_file_name("voz.fala"))?;
+        let voz = criar(&som, &modelos.join("inno-kokoro/model.safetensors"))?;
+        vozes::gravar(&voz, fs::File::create(audio.with_file_name("voz.npy"))?)?;
+        let pcm: Vec<_> = som.iter().map(|x| *x as f32).collect();
+        let pcm = audio::em_i16(&pcm);
+        let mut wav = fs::File::create(audio.with_file_name("voz.wav"))?;
+        wav.write_all(&audio::cabecalho(pcm.len() as u64 * 2, TAXA)?)?;
+        wav.write_all(&audio::pcm(&pcm))?;
+        Ok(())
+    })();
+    if let Err(e) = &feito
+        && e.is::<Falha>()
+    {
+        print!("{e}");
+        std::process::exit(1);
+    }
+    feito
 }
