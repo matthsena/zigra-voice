@@ -1,6 +1,6 @@
 # Zigra Voice
 
-Estúdio de voz local com [Kokoro 1.0](https://huggingface.co/hexgrad/Kokoro-82M). Escreva um texto, ouça a narração durante a geração e baixe o áudio em MP3 ou WAV. Textos, gravações e vozes são processados neste computador.
+Estúdio de voz local com [Kokoro 1.0](https://huggingface.co/hexgrad/Kokoro-82M) e clonagem de voz com o [Chatterbox Multilingual em português do Brasil](https://huggingface.co/ResembleAI/Chatterbox-Multilingual-pt-br). Escreva um texto, ouça a narração durante a geração e baixe o áudio em MP3 ou WAV. Textos, gravações e vozes são processados neste computador.
 
 ## Iniciar
 
@@ -14,6 +14,8 @@ Abra [localhost:3000](http://localhost:3000) em um navegador com WebAssembly. Pa
 
 O Cargo compila o site e o servidor em um único executável. Na primeira execução, o programa baixa o que faltar e confere cada arquivo por SHA-256: os modelos (cerca de 260 MB), o ONNX Runtime e o eSpeak NG. Com uma placa NVIDIA, baixa também o ONNX Runtime para CUDA 12 e as bibliotecas da NVIDIA, se o sistema não tiver todas, cerca de 3,3 GB em disco. Para dispensar a placa e esse download, use `ZIGRA_DISPOSITIVO=cpu cargo run --release`. Os modelos existentes do Super Fone são reaproveitados.
 
+O modelo das vozes clonadas é maior (3,3 GB) e é baixado em segundo plano, com o progresso na página **Clonar voz**. O resto do programa funciona durante o download, que continua de onde parou se for interrompido. Ao final, o servidor converte os pesos oficiais e apaga o que não usa mais: ficam 2,5 GB em disco. A conversão precisa de mais 1,5 GB livres por alguns instantes.
+
 Para usar o programa sem a pasta do projeto, rode `cargo install --path servidor` e depois `zigra-voice`.
 
 ## Produzir uma narração
@@ -22,7 +24,9 @@ Para usar o programa sem a pasta do projeto, rode `cargo install --path servidor
 - **Estúdio:** importe até um milhão de caracteres. Escolha a voz inicial e ajuste voz, velocidade e ordem de cada bloco. As edições são salvas automaticamente; **Ctrl+S** salva na hora. Se outra aba modificar o projeto, escolha qual versão manter. A exportação inclui 0,6 s de silêncio entre blocos.
 - **Biblioteca:** ouça as 54 vozes da Kokoro, a mistura padrão Dora + Heart e suas vozes personalizadas. O idioma selecionado controla a leitura; a voz influencia o sotaque.
 - **Misturar vozes:** combine duas a quatro vozes, ajuste os pesos e teste a mistura antes de salvar.
-- **Clonar voz:** grave ou envie uma referência de fala limpa, de preferência de 5 a 30 segundos, com até 60 MB, em WAV, MP3, M4A (AAC-LC ou ALAC), WebM, Ogg (Opus ou Vorbis), FLAC ou AIFF. O inno-kokoro produz uma aproximação. Use apenas sua voz ou uma voz que você tenha autorização para clonar.
+- **Clonar voz:** grave ou envie de 10 a 30 segundos de fala (o mínimo são 5), com até 60 MB, em WAV, MP3, M4A (AAC-LC ou ALAC), WebM, Ogg (Opus ou Vorbis), FLAC ou AIFF. Em português, a voz clonada fala pelo Chatterbox, que reproduz o timbre, o tom e o ritmo da gravação. Em outros idiomas e em misturas, ela usa uma aproximação feita pelo inno-kokoro. Use apenas sua voz ou uma voz que você tenha autorização para clonar.
+  - A qualidade depende da gravação. Fale perto do microfone, em um lugar silencioso, sem música, com o tom que você quer ouvir depois. O servidor reduz o ruído e encurta as pausas, mas parte do timbre se perde nesse processo.
+  - Vozes clonadas em versões anteriores são atualizadas no primeiro uso, a partir da gravação guardada.
 - **Histórico:** pesquise pelo texto ou pelo nome da voz. Clique na forma de onda para ouvir a partir daquele ponto. O menu da fala permite copiar, reutilizar, baixar e excluir.
 
 ## API local
@@ -42,7 +46,7 @@ curl -f http://localhost:3000/api/v1/audio/speech \
 | --- | --- |
 | `POST /api/v1/audio/speech` | Síntese avulsa, sem entrada no histórico. MP3 (padrão), WAV ou PCM mono, 16 bits little-endian, 24 kHz. |
 | `GET /api/v1/audio/voices`, `GET /api/v1/models` | Identificadores das vozes e dos modelos. |
-| `GET /api/saude` | Estado de carregamento, uso de GPU e erros do motor. |
+| `GET /api/saude` | Modelo em uso, estado de carregamento, uso de GPU, erros do motor e download do modelo de clonagem. |
 | `/api/geracoes` | Criação e consulta de falas persistidas. `/{id}/ao-vivo` transmite MP3; `/{id}/audio` entrega o arquivo. |
 | `/api/projetos` | Projetos, blocos e versões. `/{id}/gerar` sintetiza os blocos pendentes e `/{id}/audio` exporta o conjunto. |
 | `/api/vozes` | Catálogo, amostras, misturas, clonagem e remoção de vozes personalizadas. |
@@ -57,8 +61,8 @@ As pastas do Super Voz e as chaves `super-voz:*` no armazenamento do navegador f
 | --- | --- | --- |
 | `PORT` | `3000` | Porta única para o site e a API. |
 | `SUPER_VOZ_DADOS` | `~/.local/share/super-voz` | Banco SQLite `super-voz.db`, falas e amostras. |
-| `SUPER_VOZ_VOZES` | `~/.local/share/super-fone/vozes/kokoro` | Matrizes de voz, receitas de mistura e gravações de referência. |
-| `SUPER_VOZ_MODELOS` | `~/.cache/super-fone` | Arquivos da Kokoro e do inno-kokoro. |
+| `SUPER_VOZ_VOZES` | `~/.local/share/super-fone/vozes/kokoro` | Matrizes e identidades de voz, receitas de mistura e gravações de referência. |
+| `SUPER_VOZ_MODELOS` | `~/.cache/super-fone` | Arquivos da Kokoro, do inno-kokoro e do Chatterbox. |
 | `ZIGRA_DISPOSITIVO` | automático | Use `cpu` para desativar a aceleração CUDA da síntese. |
 | `ZIGRA_LIBS` | `~/.cache/zigra-voice` | ONNX Runtime, eSpeak NG e bibliotecas CUDA. |
 | `ORT_DYLIB_PATH` | automático | Usa outro ONNX Runtime 1.32, já instalado. |
@@ -73,18 +77,19 @@ Para fazer um backup, feche o servidor e copie as pastas de dados e vozes. A pas
 - `servidor/src/`: servidor Rust com Axum, SQLite, filas separadas para editor e Estúdio, inferência por ONNX Runtime e codificação MP3. O streaming usa buffers limitados. A exportação lê cada bloco em sequência.
 - `servidor/src/instalar.rs`: baixa os modelos e as bibliotecas nativas e informa onde elas estão aos processos de síntese e clonagem.
 - `servidor/src/texto/`: divide o texto em trechos, escreve números e abreviações por extenso e obtém os fonemas pela biblioteca eSpeak NG.
-- `servidor/src/clonagem/`: lê a gravação, mede timbre, tom e ritmo e monta a voz com o modelo ONNX do inno-kokoro.
+- `servidor/src/clonagem/`: lê a gravação e cria a voz. Para o Chatterbox, limpa o som e extrai a identidade de quem fala; para a Kokoro, mede timbre, tom e ritmo e monta a matriz com o inno-kokoro.
+- `servidor/src/replica/`: fala com as vozes clonadas. Encaixa os pesos oficiais nos grafos ONNX, lê o texto, gera os símbolos de fala e os transforma em áudio.
 
 O servidor e a interface são escritos em Rust. ONNX Runtime, eSpeak NG, CUDA e o codificador MP3 LAME são bibliotecas nativas em C e C++, carregadas pelo servidor.
 
-A primeira fala carrega a Kokoro em um processo separado do mesmo executável. Em máquinas NVIDIA compatíveis, a síntese tenta usar CUDA; se a inicialização falhar, usa CPU. Após inatividade, o servidor encerra esse processo para liberar a memória e o contexto CUDA. O próximo pedido volta a pagar o custo de carregamento. A clonagem também usa um processo próprio, na CPU, que termina ao concluir o pedido.
+A primeira fala carrega a Kokoro em um processo separado do mesmo executável. Em máquinas NVIDIA compatíveis, a síntese tenta usar CUDA; se a inicialização falhar, usa CPU. Após inatividade, o servidor encerra esse processo para liberar a memória e o contexto CUDA. O próximo pedido volta a pagar o custo de carregamento. As vozes clonadas usam um segundo processo, com as mesmas regras. Em uma RTX 3070, a fala clonada sai cerca de 2,5 vezes mais rápido que a duração dela; só no processador, demora umas 4 vezes a duração. A clonagem também usa um processo próprio, na CPU, que termina ao concluir o pedido.
 
 ## Desenvolvimento e testes
 
 ```bash
 cargo run                         # compilação mais rápida, para desenvolver
 cargo test --workspace            # só os testes que dispensam downloads
-cargo test --workspace -- --include-ignored   # todos, com os modelos reais, na CPU
+cargo test --workspace -- --include-ignored   # todos, com os modelos reais, na CPU (4 GB de download na primeira vez)
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p zigra-web --target wasm32-unknown-unknown -- -D warnings
@@ -94,4 +99,4 @@ Após editar qualquer arquivo, inclusive CSS e HTML, rode `cargo run` novamente.
 
 ## Créditos
 
-Identidade visual: Zigra. DM Sans: [OFL](web/static/OFL.txt). Ícones: [Lucide](web/static/LUCIDE.txt). Kokoro e inno-kokoro: Apache 2.0. Codificador de voz do inno-kokoro: CC BY-SA 3.0. O código da clonagem é uma adaptação em Rust do inno-kokoro 0.4.0 ([Apache 2.0](servidor/src/clonagem/LICENSE)). eSpeak NG: GPL 3.0. ONNX Runtime: MIT. Symphonia: MPL 2.0.
+Identidade visual: Zigra. DM Sans: [OFL](web/static/OFL.txt). Ícones: [Lucide](web/static/LUCIDE.txt). Kokoro e inno-kokoro: Apache 2.0. Codificador de voz do inno-kokoro: CC BY-SA 3.0. O código da clonagem é uma adaptação em Rust do inno-kokoro 0.4.0 ([Apache 2.0](servidor/src/clonagem/LICENSE)). Chatterbox, da Resemble AI: MIT. Grafos ONNX do Chatterbox: [onnx-community](https://huggingface.co/onnx-community/chatterbox-multilingual-ONNX) e [Masterx](https://huggingface.co/Masterx/chatterbox-multilingual-v3-ONNX). O áudio gerado aqui não recebe a marca d’água Perth do Chatterbox original. Redução de ruído DPDFNet, da CEVA: Apache 2.0. eSpeak NG: GPL 3.0. ONNX Runtime: MIT. Symphonia: MPL 2.0.
