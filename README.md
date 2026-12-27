@@ -32,7 +32,7 @@ Para usar o programa sem a pasta do projeto, rode `cargo install --path servidor
 - **Biblioteca:** ouça as 54 vozes da Kokoro, a mistura padrão Dora + Heart e suas vozes personalizadas. O idioma selecionado controla a leitura; a voz influencia o sotaque.
 - **Misturar vozes:** combine duas a quatro vozes, ajuste os pesos e teste a mistura antes de salvar.
 - **Clonar voz:** grave ou envie de 10 a 30 segundos de fala (o mínimo são 5), com até 60 MB, em WAV, MP3, M4A (AAC-LC ou ALAC), WebM, Ogg (Opus ou Vorbis), FLAC ou AIFF. Em português, a voz clonada reproduz o timbre, o tom e o ritmo da gravação. Em outros idiomas e em misturas, ela usa uma aproximação feita pelo inno-kokoro. Use apenas sua voz ou uma voz que você tenha autorização para clonar.
-  - A qualidade depende da gravação. Fale perto do microfone, em um lugar silencioso, sem música, com o tom que você quer ouvir depois. O servidor reduz o ruído e encurta as pausas, mas parte do timbre se perde nesse processo. O VoxCPM2 aproveita até 30 segundos: quanto mais fala, mais parecida a voz. Ele também precisa do texto dito na gravação, que o servidor transcreve sozinho.
+  - A qualidade depende da gravação. Fale perto do microfone, em um lugar silencioso, sem música, com o tom que você quer ouvir depois. O servidor reduz o ruído e encurta as pausas, mas parte do timbre se perde nesse processo; para compensar, o envelope espectral da fala gerada é equilibrado com o da gravação original. O VoxCPM2 aproveita até 30 segundos: quanto mais fala, mais parecida a voz. Ele também precisa do texto dito na gravação, que o servidor transcreve sozinho.
   - Vozes clonadas em versões anteriores são atualizadas no primeiro uso, a partir da gravação guardada.
 - **Histórico:** pesquise pelo texto ou pelo nome da voz. Clique na forma de onda para ouvir a partir daquele ponto. O menu da fala permite copiar, reutilizar, baixar e excluir.
 
@@ -85,8 +85,8 @@ Para fazer um backup, feche o servidor e copie as pastas de dados e vozes. A pas
 - `servidor/src/`: servidor Rust com Axum, SQLite, filas separadas para editor e Estúdio, inferência por ONNX Runtime e codificação MP3. O streaming usa buffers limitados. A exportação lê cada bloco em sequência.
 - `servidor/src/instalar.rs`: baixa os modelos e as bibliotecas nativas e informa onde elas estão aos processos de síntese e clonagem.
 - `servidor/src/texto/`: divide o texto em trechos, escreve números e abreviações por extenso e obtém os fonemas pela biblioteca eSpeak NG.
-- `servidor/src/clonagem/`: lê a gravação e cria a voz. Limpa o som; para o VoxCPM2, transcreve e comprime a fala; para o Chatterbox, extrai a identidade de quem fala; para a Kokoro, mede timbre, tom e ritmo e monta a matriz com o inno-kokoro.
-- `servidor/src/replica/`: fala com as vozes clonadas. `voxcpm/` continua a gravação com o texto novo; `chatterbox/` encaixa os pesos oficiais nos grafos ONNX e gera os símbolos de fala.
+- `servidor/src/clonagem/`: lê a gravação e cria a voz. Limpa o som; para o VoxCPM2, transcreve e comprime a fala e mede o perfil de timbre da gravação original; para o Chatterbox, extrai a identidade de quem fala; para a Kokoro, mede timbre, tom e ritmo e monta a matriz com o inno-kokoro.
+- `servidor/src/replica/`: fala com as vozes clonadas. `voxcpm/` continua a gravação com o texto novo e equilibra o envelope espectral com o perfil guardado; `chatterbox/` encaixa os pesos oficiais nos grafos ONNX e gera os símbolos de fala.
 
 O servidor e a interface são escritos em Rust. ONNX Runtime, eSpeak NG, CUDA e o codificador MP3 LAME são bibliotecas nativas em C e C++, carregadas pelo servidor.
 
