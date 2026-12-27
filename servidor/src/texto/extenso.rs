@@ -98,6 +98,32 @@ const MESES: [&str; 12] = [
     "novembro",
     "dezembro",
 ];
+const EN_UNIDADES: [&str; 20] = [
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+];
+const EN_DEZENAS: [&str; 10] = [
+    "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+];
+const EN_ESCALAS: [&str; 5] = ["", "thousand", "million", "billion", "trillion"];
 
 fn ate_mil(n: usize) -> String {
     if n == 100 {
@@ -153,6 +179,122 @@ fn cardinal(digitos: &str) -> String {
         saida.truncate(saida.trim_end().len());
     }
     saida
+}
+
+fn en_ate_mil(n: usize) -> String {
+    let mut partes = vec![];
+    if n >= 100 {
+        partes.push(format!("{} hundred", EN_UNIDADES[n / 100]));
+    }
+    let resto = n % 100;
+    if resto >= 20 {
+        let dez = EN_DEZENAS[resto / 10];
+        if resto.is_multiple_of(10) {
+            partes.push(dez.into());
+        } else {
+            partes.push(format!("{dez}-{}", EN_UNIDADES[resto % 10]));
+        }
+    } else if resto > 0 {
+        partes.push(EN_UNIDADES[resto].into());
+    }
+    partes.join(" ")
+}
+
+fn en_cardinal(digitos: &str) -> String {
+    if digitos.is_empty() {
+        return EN_UNIDADES[0].into();
+    }
+    if digitos.len() > 15 || (digitos.len() > 1 && digitos.starts_with('0')) {
+        return digitos
+            .bytes()
+            .map(|b| EN_UNIDADES[usize::from(b - b'0')])
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+    let mut n: u64 = digitos.parse().unwrap_or_default();
+    if n == 0 {
+        return EN_UNIDADES[0].into();
+    }
+    let mut grupos = vec![];
+    let mut escala = 0;
+    while n > 0 {
+        let parte = n % 1000;
+        if parte > 0 {
+            grupos.push((parte, EN_ESCALAS[escala.min(EN_ESCALAS.len() - 1)]));
+        }
+        n /= 1000;
+        escala += 1;
+    }
+    grupos
+        .iter()
+        .rev()
+        .map(|(valor, escala)| {
+            let texto = en_ate_mil(*valor as usize);
+            if escala.is_empty() {
+                texto
+            } else {
+                format!("{texto} {escala}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Escreve números, horas e porcentagens por extenso em inglês.
+pub(super) fn ingles(t: &str) -> String {
+    let t = re!(r"\b(\d{1,2}):(\d{2})\b").replace_all(t, |m: &regex::Captures| {
+        let (hora, minuto): (usize, usize) = match (m[1].parse(), m[2].parse()) {
+            (Ok(h), Ok(m)) if h < 24 && m < 60 => (h, m),
+            _ => return m[0].to_owned(),
+        };
+        let h = en_cardinal(&hora.to_string());
+        if minuto == 0 {
+            format!("{h} o'clock")
+        } else if minuto < 10 {
+            format!("{h} oh {}", EN_UNIDADES[minuto])
+        } else {
+            format!("{h} {}", en_cardinal(&minuto.to_string()))
+        }
+    });
+    let t = re!(r"\b(\d+(?:,\d{3})*(?:\.\d+)?)\s*%").replace_all(&t, |m: &regex::Captures| {
+        let texto: &str = &m[1];
+        let (inteiro, fracao) = match texto.split_once('.') {
+            Some((a, b)) => (a, Some(b)),
+            None => (texto, None),
+        };
+        let mut saida = en_cardinal(&inteiro.replace(',', ""));
+        if let Some(fracao) = fracao {
+            let digitos = fracao
+                .bytes()
+                .map(|b| EN_UNIDADES[usize::from(b - b'0')])
+                .collect::<Vec<_>>()
+                .join(" ");
+            saida.push_str(" point ");
+            saida.push_str(&digitos);
+        }
+        saida.push_str(" percent");
+        saida
+    });
+    re!(r"\b\d+(?:,\d{3})*(?:\.\d+)?\b")
+        .replace_all(&t, |m: &regex::Captures| {
+            let (inteiro, fracao) = match m[0].split_once('.') {
+                Some((a, b)) => (a, Some(b)),
+                None => (m[0].as_ref(), None),
+            };
+            let inteiro = inteiro.replace(',', "");
+            let mut saida = en_cardinal(&inteiro);
+            if let Some(fracao) = fracao {
+                let digitos = fracao
+                    .bytes()
+                    .map(|b| EN_UNIDADES[usize::from(b - b'0')])
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                saida.push_str(" point ");
+                saida.push_str(&digitos);
+            }
+            saida
+        })
+        .into_owned()
 }
 
 fn ordinal(digitos: &str, feminino: bool) -> String {

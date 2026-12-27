@@ -38,6 +38,8 @@ pub fn narrar(t: &str, idioma: &str) -> Result<Vec<String>> {
     let limpo = normalizar::limpar(t, idioma)?;
     let t = if idioma == "pt-br" {
         extenso::escrever(&limpo)
+    } else if idioma.starts_with("en-") {
+        extenso::ingles(&limpo)
     } else {
         limpo
     };

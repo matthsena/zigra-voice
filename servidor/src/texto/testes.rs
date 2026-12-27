@@ -53,7 +53,26 @@ fn trechos_e_pausas() {
 fn narracao_respeita_o_idioma() {
     assert_eq!(narrar("100 reais", "pt-br").unwrap(), ["cem reais"]);
     assert_eq!(narrar("Hello, world!", "en-us").unwrap(), ["Hello, world!"]);
-    assert_eq!(narrar("100 reais", "en-us").unwrap(), ["100 reais"]);
+    assert_eq!(narrar("100 reais", "en-us").unwrap(), ["one hundred reais"]);
+    for (texto, esperado) in [
+        ("The plane landed at 10.", "The plane landed at ten."),
+        ("It cost $5 million.", "It cost five million dollars."),
+        (
+            "He was born in 1998.",
+            "He was born in one thousand nine hundred ninety-eight.",
+        ),
+        ("The meeting is at 9:30.", "The meeting is at nine thirty."),
+        (
+            "Only 10% arrived at 8:05.",
+            "Only ten percent arrived at eight oh five.",
+        ),
+        (
+            "The price is 3.5 dollars.",
+            "The price is three point five dollars.",
+        ),
+    ] {
+        assert_eq!(narrar(texto, "en-us").unwrap(), [esperado], "{texto}");
+    }
 }
 
 #[test]
