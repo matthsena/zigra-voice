@@ -82,7 +82,11 @@ pub fn sessao(caminho: &std::path::Path, gpu: bool) -> Result<Session> {
         }
         b.commit_from_file(caminho)
     };
-    Ok(abrir()?)
+    let sessao = abrir()?;
+    // Devolve ao sistema a memória que serviu só para abrir o modelo.
+    // SAFETY: a função aceita qualquer valor e só mexe em blocos já livres.
+    unsafe { libc::malloc_trim(0) };
+    Ok(sessao)
 }
 /// Responde aos pedidos do servidor, um por linha, até ele fechar a entrada.
 pub fn atender<P: serde::de::DeserializeOwned>(
