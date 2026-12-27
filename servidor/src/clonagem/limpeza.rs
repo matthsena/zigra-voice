@@ -117,8 +117,8 @@ fn sem_ruido(som: &[f64], modelo: &Path) -> Result<Vec<f64>> {
     Ok(saida)
 }
 
-/// Fala limpa, em 48 kHz. `dir` guarda o modelo de limpeza.
-pub(super) fn preparar(som: &[f64], dir: &Path) -> Result<Vec<f64>> {
+/// Fala limpa, em 48 kHz, e o quanto do som original foi mantido (de 0 a 1). `dir` guarda o modelo de limpeza.
+pub(super) fn preparar(som: &[f64], dir: &Path) -> Result<(Vec<f64>, f64)> {
     let mut som = entrada::reamostrar(som, TAXA, TAXA_LIMPA);
     volume(&mut som);
     let niveis = niveis(&som);
@@ -139,5 +139,5 @@ pub(super) fn preparar(som: &[f64], dir: &Path) -> Result<Vec<f64>> {
         ));
     }
     volume(&mut som);
-    Ok(som)
+    Ok((som, original))
 }

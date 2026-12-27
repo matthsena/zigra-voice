@@ -63,7 +63,7 @@ pub(super) fn criar(som: &[f64], dir: &Path) -> Result<Identidade> {
             "Não entendi o que foi dito nessa gravação. Fale mais perto do microfone, sem música nem outras vozes.",
         ));
     }
-    let limpo = limpeza::preparar(&som[..fim], dir)?;
+    let (limpo, _) = limpeza::preparar(&som[..fim], dir)?;
     let fala = entrada::reamostrar(&limpo, limpeza::TAXA_LIMPA, HZ);
     // A folga no início completa o primeiro bloco; o fim emenda na fala nova.
     let folga = fala.len().next_multiple_of(PASSO) - fala.len();

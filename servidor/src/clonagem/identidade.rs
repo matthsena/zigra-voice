@@ -206,7 +206,7 @@ fn perceber(fala: &[f32], p: &Pesos) -> Vec<f32> {
 
 /// `som` é a gravação em 44,1 kHz, como guardada com a voz.
 pub(super) fn criar(som: &[f64], dir: &Path) -> Result<Identidade> {
-    let limpo = limpeza::preparar(som, dir)?;
+    let (limpo, _) = limpeza::preparar(som, dir)?;
     let em = |taxa| entrada::reamostrar(&limpo, limpeza::TAXA_LIMPA, taxa);
     let quem = reconhecer(&em(16_000), &pesos(&dir.join("ve.safetensors"))?);
     let referencia: Vec<_> = em(audio::TAXA)
