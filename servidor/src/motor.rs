@@ -269,7 +269,7 @@ impl Motor {
             match voz {
                 Voz::Kokoro(voz) => self.kokoro(&trecho, p, voz, &mut escrever)?,
                 Voz::Clonada(voz) => {
-                    for texto in texto::narrar(&trecho)? {
+                    for texto in texto::narrar(&trecho, &p.idioma)? {
                         let pedido = replica::Pedido {
                             voz: voz.clone(),
                             texto,

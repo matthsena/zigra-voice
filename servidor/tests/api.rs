@@ -371,6 +371,12 @@ fn clonagem() {
         let segundos = duracao(&api.falar(pedido).0);
         assert!((0.3..4.).contains(&segundos), "{segundos}");
         assert_eq!(api.objeto("/saude")["modelo"], modelo);
+        if modelo == "VoxCPM2" {
+            let pedido = json!({"input": "Hello, world!", "voice": nome, "language": "en-us", "response_format": "wav"});
+            let segundos = duracao(&api.falar(pedido).0);
+            assert!((0.3..4.).contains(&segundos), "{segundos}");
+            assert_eq!(api.objeto("/saude")["modelo"], modelo);
+        }
         assert_eq!(fs::read(arquivo(extensao)).unwrap().len(), identidade.len());
         for ext in ["npy", "wav", extensao] {
             // Só o dono lê as vozes.

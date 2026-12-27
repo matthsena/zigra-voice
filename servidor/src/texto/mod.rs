@@ -34,8 +34,13 @@ pub fn preparar(t: &str, idioma: &str) -> Result<String> {
 }
 
 /// Texto pronto para o modelo que lê letras, em partes que cabem em uma geração.
-pub fn narrar(t: &str) -> Result<Vec<String>> {
-    let t = extenso::escrever(&normalizar::limpar(t, "pt-br")?);
+pub fn narrar(t: &str, idioma: &str) -> Result<Vec<String>> {
+    let limpo = normalizar::limpar(t, idioma)?;
+    let t = if idioma == "pt-br" {
+        extenso::escrever(&limpo)
+    } else {
+        limpo
+    };
     let mut partes = vec![];
     partir(&t, 200, &mut partes);
     Ok(partes

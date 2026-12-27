@@ -359,7 +359,8 @@ fn analisar(s: &App, audio: &std::path::Path) -> Result<()> {
 pub fn preparar(s: &App, p: &banco::Pedido) -> Result<motor::Voz> {
     let nome = p.voz.trim();
     let gravacao = s.vozes.arquivo_de(nome, "wav");
-    if p.idioma != "pt-br" || !s.vozes.minha(nome) || !gravacao.is_file() {
+    let vox = s.clonador.modelo == replica::Modelo::VoxCpm;
+    if !(vox || p.idioma == "pt-br") || !s.vozes.minha(nome) || !gravacao.is_file() {
         return Ok(motor::Voz::Kokoro(s.vozes.obter(&p.voz)?));
     }
     s.clonador.conferir()?;

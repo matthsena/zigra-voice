@@ -50,6 +50,13 @@ fn trechos_e_pausas() {
     }
 }
 #[test]
+fn narracao_respeita_o_idioma() {
+    assert_eq!(narrar("100 reais", "pt-br").unwrap(), ["cem reais"]);
+    assert_eq!(narrar("Hello, world!", "en-us").unwrap(), ["Hello, world!"]);
+    assert_eq!(narrar("100 reais", "en-us").unwrap(), ["100 reais"]);
+}
+
+#[test]
 fn blocos() {
     for l in include_str!("em_blocos.jsonl").lines() {
         let (t, max, n, esperado): (String, usize, usize, Vec<String>) =
