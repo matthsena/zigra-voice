@@ -69,7 +69,10 @@ pub fn editor() {
           <div class="linha contagem"><button data-act="pausa" class="leve" title="Insira um segundo de silêncio. Edite o número para mudar a duração.">{} Inserir pausa</button><span id="contador"></span></div>
           <footer class="linha"><span id="estimativa"></span>
             <div class="acoes"><button id="cancelar" class="icone" data-act="cancelar" aria-label="Cancelar geração" title="Cancelar geração" hidden>{}</button>
-            <button id="gerar" class="btn primaria" data-act="gerar" title="Ctrl + Enter">{} Gerar fala</button></div>
+            <button id="gerar" class="btn primaria" data-act="gerar" title="Ctrl + Enter">
+              <span class="equalizador" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+              <span id="rotulo-gerar">Gerar fala</span>
+            </button></div>
           </footer>
         </section>
         <section class="card ajustes">
@@ -87,7 +90,6 @@ pub fn editor() {
             icon("expand"),
             icon("timer"),
             icon("x"),
-            icon("audio-lines"),
             icon("sliders-horizontal"),
             botao("reset", "rotate-ccw", "Restaurar configurações"),
             idioma(&ler("idioma", "pt-br")),
@@ -155,15 +157,7 @@ fn ocupado(b: bool) {
     mostrar("cancelar", false);
     let _ = el("cancelar").remove_attribute("data-v");
     desativar("gerar", b);
-    html(
-        "gerar",
-        if b {
-            r#"<i class="spin"></i> Gerando…"#.to_owned()
-        } else {
-            format!("{} Gerar fala", icon("audio-lines"))
-        }
-        .as_str(),
-    );
+    text("rotulo-gerar", if b { "Gerando…" } else { "Gerar fala" });
 }
 async fn gerar() -> Res {
     let texto = valor("texto");

@@ -121,7 +121,14 @@ main{margin-left:var(--lateral);padding:clamp(26px,2.5vw,46px) var(--margem) 50p
 #estimativa{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums}
 #estimativa .ico{width:17px;height:17px}
 #gerar{height:46px;min-width:156px;font-size:16px;gap:10px;border-radius:11px;padding:0 23px}
-#gerar .ico{width:22px;height:22px;stroke-width:2.1}
+#gerar:disabled{opacity:.86}
+.equalizador{width:22px;height:22px;display:flex;align-items:center;justify-content:space-around}
+.equalizador i{width:2px;height:18px;background:currentColor;border-radius:3px;scale:1 .26}
+.equalizador i:nth-child(2){scale:1 .67;--atraso:60ms}
+.equalizador i:nth-child(3){scale:1;--atraso:120ms}
+.equalizador i:nth-child(4){scale:1 .46;--atraso:180ms}
+.equalizador i:nth-child(5){scale:1 .77;--atraso:240ms}
+.equalizador i:nth-child(6){--atraso:300ms}
 .ajustes{gap:21px;justify-content:space-between;padding:21px 23px 24px}
 .ajustes>.linha .icone{margin-right:-7px}
 .ajustes h4,.ajustes label{margin-bottom:9px}
@@ -484,5 +491,26 @@ body:has(.tem-player) #aviso{bottom:120px}
   a:hover .arrow-left{translate:-3px 0}
   [data-act=reset]:hover .ico{rotate:-45deg}
   :is(button,label):hover .upload.ico{translate:0 -2px}
+  #gerar:hover .equalizador i{animation:equalizar .62s ease-in-out var(--atraso,0ms)}
+}
+
+/* Geração, gravação e reprodução */
+@keyframes equalizar{25%{scale:1 .22}60%{scale:1 .95}}
+@keyframes pulso{from{opacity:.55;scale:.98}to{opacity:0;scale:1.42}}
+@keyframes timbre{to{rotate:40deg}}
+@keyframes reproduzir{from{translate:0 22px;opacity:0}}
+@keyframes onda{from{scale:1 .1}}
+@media(prefers-reduced-motion:no-preference){
+  #gerar:is(:focus-visible,:disabled) .equalizador i{animation:equalizar .62s ease-in-out var(--atraso,0ms)}
+  #gerar:disabled .equalizador i{animation-iteration-count:infinite}
+  #player{animation:reproduzir .28s var(--suave)}
+  #grafico path{transform-origin:center;animation:onda .38s var(--suave)}
+  .playbtn,.grande{position:relative}
+  .playbtn.tocando:has(.pause):before,.upload:has(#referencia:disabled) .grande:before{
+    content:"";position:absolute;inset:0;border-radius:50%;border:2px solid var(--orange);
+    pointer-events:none;animation:pulso .58s ease-out forwards;
+  }
+  .upload:has(#referencia:disabled) .grande:before{animation-duration:1.4s;animation-iteration-count:infinite}
+  :is(.cartao-voz,.voz,.mix-row,.fala):has(.tocando .pause) .orb:before{animation:timbre 1.5s ease-in-out infinite alternate}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
