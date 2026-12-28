@@ -2,7 +2,7 @@
 :root{
   --navy:#101c35;--blue:#264fc0;--orange:#ff531e;--paper:#fff3e2;--surface:#fffcf7;
   --text:#43506a;--muted:#69758a;--line:#dce0e6;--faint:#edece9;--hover:#f6f5f2;
-  --small:13px;--radius:17px;
+  --small:13px;--radius:17px;--suave:cubic-bezier(.2,.75,.25,1);
   font:450 15px/1.5 DM,Arial,sans-serif;font-optical-sizing:none;font-variation-settings:"opsz" 32;
   color:var(--navy);background:var(--surface);-webkit-font-smoothing:antialiased;
 }
@@ -93,9 +93,9 @@ main{margin-left:var(--lateral);padding:clamp(26px,2.5vw,46px) var(--margem) 50p
 .capa{
   position:relative;display:flex;justify-content:center;align-items:flex-start;flex-direction:column;
   padding:0 4% 13px;height:clamp(162px,14.2vw,228px);overflow:hidden;
-  border-radius:19px;background:#ffedce url(ur-banner.webp) right center/100% 100% no-repeat;
-  box-shadow:inset 0 0 0 1px #ad661312;
+  border-radius:19px;background:#ffedce;isolation:isolate;
 }
+.capa:after{content:"";position:absolute;inset:0;z-index:-2;background:url(ur-banner.webp) right center/100% 100% no-repeat;box-shadow:inset 0 0 0 1px #ad661312;border-radius:inherit}
 .capa h1{font-size:clamp(36px,3.3vw,50px);font-weight:710}
 .capa p{font-size:clamp(15px,1.15vw,18px);margin-top:10px;color:#34415b;letter-spacing:-.012em}
 .mesa{display:grid;grid-template-columns:minmax(0,1fr) clamp(314px,30.6%,388px);gap:22px;margin-top:24px;align-items:stretch}
@@ -332,9 +332,10 @@ body:has(.tem-player) #aviso{bottom:120px}
   #movel .marca span{font-size:24px}
   #movel .ico{height:24px;width:24px}
   main{padding-top:4px}
-  aside{width:260px;transform:translateX(-100%);visibility:hidden}
+  aside{width:260px;transform:translateX(-100%);visibility:hidden;z-index:21}
   .aberto aside{transform:none;visibility:visible}
-  .aberto #cortina{display:block;position:fixed;inset:0;background:#101c3550;z-index:9}
+  #cortina{display:block;position:fixed;inset:0;background:#101c3550;z-index:20;opacity:0;visibility:hidden}
+  .aberto #cortina{opacity:1;visibility:visible}
   nav{padding:12px}
   .capa{height:154px}
   .capa p{max-width:55%}
@@ -344,7 +345,8 @@ body:has(.tem-player) #aviso{bottom:120px}
 }
 @media(max-width:729px){
   #app{--margem:16px;--altura:74px}
-  .capa{height:145px;border-radius:14px;background-size:auto 100%;background-position:82% center;padding-left:21px}
+  .capa{height:145px;border-radius:14px;padding-left:21px}
+  .capa:after{background-size:auto 100%;background-position:82% center}
   .capa h1{font-size:32px}
   .capa p{font-size:14px;max-width:55%;line-height:1.4;margin-top:8px}
   .mesa{display:flex;flex-direction:column}
@@ -381,7 +383,8 @@ body:has(.tem-player) #aviso{bottom:120px}
 }
 @media(max-width:520px){
   #app{--margem:13px}
-  .capa{height:134px;background-size:auto 91%;background-repeat:no-repeat;background-position:82% bottom;background-color:#ffedce;isolation:isolate;overflow:hidden;padding-left:17px}
+  .capa{height:134px;padding-left:17px}
+  .capa:after{background-size:auto 91%;background-position:82% bottom}
   .capa:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#ffedcece 0%,#ffedcead 40%,transparent 75%),linear-gradient(#ffedce 8%,transparent 21%)}
   .capa h1{font-size:28px}
   .capa p{font-size:13px;max-width:59%}
@@ -417,5 +420,42 @@ body:has(.tem-player) #aviso{bottom:120px}
   .ferramentas .separador{display:none}
   .secao h2{font-size:16px}
   .secao .mais .ico{display:none}
+}
+
+/* Animar as seções estáveis evita repetir a entrada a cada busca. */
+@keyframes entrar{from{opacity:0;translate:0 9px}}
+@keyframes paisagem{from{scale:1.05}}
+@media(prefers-reduced-motion:no-preference){
+  #pagina:not(:empty):not(:has(>.capa)),.capa h1,.capa p,.editor,.ajustes,#recentes{
+    animation:entrar .36s var(--suave) backwards;
+  }
+  .capa:after{transform-origin:75% 45%;animation:paisagem 1.4s var(--suave)}
+  .capa p{animation-delay:45ms}
+  .editor{animation-delay:65ms}
+  .ajustes{animation-delay:100ms}
+  #recentes{animation-delay:135ms}
+
+  /* O navegador mantém a janela na camada superior até o fim da saída. */
+  dialog,dialog::backdrop,#aviso{
+    transition:opacity .16s,translate .2s var(--suave),scale .2s var(--suave),
+      display .2s allow-discrete,overlay .2s allow-discrete;
+  }
+  dialog:not([open]),#aviso[hidden]{opacity:0;translate:0 8px;pointer-events:none}
+  dialog:not([open]){scale:.98}
+  dialog:not([open])::backdrop{opacity:0;pointer-events:none}
+  @starting-style{
+    dialog[open],#aviso:not([hidden]){opacity:0;translate:0 8px}
+    dialog[open]{scale:.98}
+    dialog[open]::backdrop{opacity:0}
+  }
+}
+@media(prefers-reduced-motion:no-preference) and (min-width:971px){
+  aside{overflow-x:hidden;white-space:nowrap;transition:width .24s var(--suave)}
+  main{transition:margin-left .24s var(--suave)}
+  #player{transition:left .24s var(--suave)}
+}
+@media(prefers-reduced-motion:no-preference) and (max-width:819px){
+  aside{transition:transform .26s var(--suave),visibility .26s}
+  #cortina{transition:opacity .2s,visibility .2s}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
